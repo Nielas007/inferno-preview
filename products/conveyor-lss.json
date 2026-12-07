@@ -1,0 +1,45 @@
+{
+ "schema": "inferno.product/1",
+ "id": "conveyor-lss",
+ "identity": {
+  "name": {
+   "value": "Conveyor Fire Suppression",
+   "status": "draft"
+  },
+  "category": {
+   "value": "Fixed installation",
+   "status": "draft"
+  }
+ },
+ "keyFeatures": [
+  {
+   "title": "Detects along the belt",
+   "description": "A pneumatic linear detection tube runs the length of the conveyor; heat bursts it right where the fire starts - at an idler, the drive or the head pulley - 24/7, no power needed."
+  },
+  {
+   "title": "Spray frames over the belt",
+   "description": "Stainless spray frames straddle the belt under the hood, so the water/foam mist lands on the belt, the idlers and the head pulley."
+  },
+  {
+   "title": "Self-contained",
+   "description": "A 230 L pressurised cylinder at the head tower - no pumps, no electrical supply, automatic."
+  }
+ ],
+ "viewer": {
+  "presentation": {
+   "modes": {
+    "full": true,
+    "system": false,
+    "gun": false,
+    "cutaway": false,
+    "riteline": false,
+    "gensetSystem": true,
+    "genset": true
+   }
+  },
+  "camera": {
+   "fill": 0.86,
+   "fillPortrait": 0.94
+  }
+ }
+}

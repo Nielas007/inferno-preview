@@ -6,7 +6,7 @@
 // Opened by the 'inferno:details' event ({ detail: { card } }) that showcase.js dispatches.
 
 const SERVICE = { '01': 'bakkie', '02': 'bakkie', '03': 'trailer', '04': 'beast', '05': 'skiddy', '06': 'vss', '07': 'extinguisher',
-  '08': 'guard', '09': 'guard', '10': 'localised', '11': 'transformer' };
+  '08': 'guard', '09': 'guard', '10': 'localised', '11': 'transformer', '13': 'localised' };
 const ICON = {
   cube: '<path d="M12 2l9 5v10l-9 5-9-5V7l9-5z"/><path d="M3 7l9 5 9-5M12 12v10"/>',
   system: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5l3 8.5M16 7.5l-3 8.5M8.5 6h7"/>',
@@ -170,9 +170,9 @@ async function views(c) {
   const cfg = await getCfg(d.productConfig);
   const modes = cfg?.viewer?.presentation?.modes || { full: true };
   const v = ['full'];
-  if (modes.system) v.push('system');
+  if (modes.system || modes.gensetSystem) v.push('system');   // Phase 136: + the genset's own System view
   if (modes.cutaway) v.push('cutaway');
-  if (modes.gun || modes.riteline || /vss/.test(d.productGlb || '')) v.push('activate');   // Phase 127: + the Riteline
+  if (modes.gun || modes.riteline || modes.genset || /vss/.test(d.productGlb || '')) v.push('activate');   // Phase 127: + the Riteline, Phase 136: + the genset
   return v;
 }
 window.ProductSheet = { open, close, open3D, views };

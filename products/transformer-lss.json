@@ -1,0 +1,45 @@
+{
+ "schema": "inferno.product/1",
+ "id": "transformer-lss",
+ "identity": {
+  "name": {
+   "value": "Transformer Fire Suppression",
+   "status": "draft"
+  },
+  "category": {
+   "value": "Fixed installation",
+   "status": "draft"
+  }
+ },
+ "keyFeatures": [
+  {
+   "title": "Detects at the transformer",
+   "description": "A pneumatic linear detection tube runs round the transformer; heat bursts it right where the fire starts - 24/7, no power needed."
+  },
+  {
+   "title": "Mist from 12 nozzles",
+   "description": "Two stainless spray rings put T-Rotor fine mist on every face of the tank and bushings - it suppresses the fire and cools the equipment."
+  },
+  {
+   "title": "Robust in the open",
+   "description": "The mist keeps working in wind and convection currents, with no thermal shock to the transformer."
+  }
+ ],
+ "viewer": {
+  "presentation": {
+   "modes": {
+    "full": true,
+    "system": false,
+    "gun": false,
+    "cutaway": false,
+    "riteline": false,
+    "gensetSystem": true,
+    "genset": true
+   }
+  },
+  "camera": {
+   "fill": 0.8,
+   "fillPortrait": 0.9
+  }
+ }
+}

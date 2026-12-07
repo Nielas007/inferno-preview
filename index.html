@@ -129,7 +129,7 @@
           <div class="products-group__num">01</div>
           <div class="products-group__titles">
             <div class="products-group__label">Mobile &amp; Vehicle Systems</div>
-            <div class="products-group__count">Six deployment platforms</div>
+            <div class="products-group__count">Five deployment platforms</div>
           </div>
         </div>
         <p class="products-group__desc">Rapid-response rigs mounted on bakkies, trailers, skids and heavy machinery — for mining, agriculture, and mobile industrial fleets.</p>
@@ -207,6 +207,7 @@
         </div>
       </div>
 
+      <!-- INFERNO BEAST — hidden for now (owner, 2026-11-10: "haal beast product vir nou uit"); uncomment to bring it back
       <div class="product-card" role="button" tabindex="0" aria-labelledby="pc-04-name" aria-describedby="pc-04-desc"
         data-product-index="04"
         data-product-name="Inferno Beast"
@@ -224,6 +225,7 @@
           <div class="product-card__cta" aria-hidden="true">View Details →</div>
         </div>
       </div>
+      -->
 
       <div class="product-card" role="button" tabindex="0" aria-labelledby="pc-05-name" aria-describedby="pc-05-desc"
         data-product-index="05"
@@ -350,10 +352,10 @@
           <div class="products-group__num">03</div>
           <div class="products-group__titles">
             <div class="products-group__label">Fixed Installations</div>
-            <div class="products-group__count">Two automated systems</div>
+            <div class="products-group__count">Four automated systems</div>
           </div>
         </div>
-        <p class="products-group__desc">Pipe-and-detection systems that stand guard around generators, transformers and high-voltage equipment — always on, no operator required.</p>
+        <p class="products-group__desc">Pipe-and-detection systems that stand guard around generators, transformers, conveyors and high-voltage equipment — always on, no operator required.</p>
       </div>
       <div class="products-grid products-grid--two">
 
@@ -361,7 +363,12 @@
         data-product-index="10"
         data-product-name="Generator Fire Suppression"
         data-product-logo="images/Fire_Logos_LSS-01.png"
+        data-product-glb="models/genset/zest-genset.glb?v=6"
+        data-product-viewer="product-first"
+        data-product-config="products/generator-lss.json?v=2"
+        data-product-model="true"
         data-product-thumb="images/drawer-lss-gen.png"
+        data-product-photos='["images/cards/generator-lss-1280.webp"]'
         data-product-desc="Localised Fire Suppression (LSS) — an advanced fire protection solution for generator rooms. Specialised water/foam mist technology, deployed via a meticulously designed array of stationary cylinders, pipework, and detection tubes. Water droplets are transformed into ultra-fine mist (50–100 microns) which diverts oxygen away from the fire and rapidly dissipates fire-generated heat within seconds. Adaptable patented technology — also fits conveyor belts, fuel storage, and more."
         data-product-specs='[{"key":"Technology","val":"Water/foam mist (LSS)"},{"key":"Droplet Size","val":"50–100 microns"},{"key":"Detection","val":"Pneumatic detection tubes"},{"key":"Activation","val":"Automatic"},{"key":"Applications","val":"Generators, fuel storage, conveyor belts, transformers"},{"key":"Thermal Shock","val":"None"},{"key":"Heat Transfer","val":"Rapid dissipation (seconds)"},{"key":"Patent","val":"Wireline proprietary"}]'>
         <div class="product-card__media">
@@ -379,7 +386,12 @@
         data-product-index="11"
         data-product-name="Transformer Fire Suppression"
         data-product-logo="images/Fire_Logos_LSS-03.png"
+        data-product-glb="models/transformer/transformer-lss.glb?v=2"
+        data-product-viewer="product-first"
+        data-product-config="products/transformer-lss.json?v=1"
+        data-product-model="true"
         data-product-thumb="images/drawer-lss-trans.png"
+        data-product-photos='["images/cards/transformer-lss-1280.webp"]'
         data-product-desc="IBS-endorsed transformer fire suppression — effectively combats all types of transformer fires. Powered by patented T-Rotor® Technology, produces a fine mist with the energy to swiftly suppress fires and cool equipment, regardless of the transformer's design. Suppression remains robust even in the presence of convection currents. Since transformers operate at high voltages with flammable substances, the fire risk is elevated — a pneumatic linear detection tube ensures early detection and round-the-clock protection."
         data-product-specs='[{"key":"Technology","val":"T-Rotor® fine mist (LSS)"},{"key":"Endorsement","val":"IBS certified"},{"key":"Detection","val":"Pneumatic linear detection tube"},{"key":"Protection","val":"24/7 automatic"},{"key":"Applications","val":"Transformers, switchgear, high-voltage equipment"},{"key":"Convection Currents","val":"Robust suppression"},{"key":"Thermal Shock","val":"None"},{"key":"Cooling","val":"Rapid equipment cooling"}]'>
         <div class="product-card__media">
@@ -411,6 +423,29 @@
           <div class="product-card__index">12</div>
           <h3 class="product-card__name" id="pc-12-name">Riteline Panel Protection</h3>
           <p class="product-card__desc" id="pc-12-desc">Automatic suppression inside electrical panels.</p>
+          <div class="product-card__cta" aria-hidden="true">View Details →</div>
+        </div>
+      </div>
+
+      <div class="product-card" role="button" tabindex="0" aria-labelledby="pc-13-name" aria-describedby="pc-13-desc"
+        data-product-index="13"
+        data-product-name="Conveyor Fire Suppression"
+        data-product-logo="images/Fire_Logos_LSS-01.png"
+        data-product-glb="models/conveyor/conveyor-lss.glb?v=1"
+        data-product-viewer="product-first"
+        data-product-config="products/conveyor-lss.json?v=1"
+        data-product-model="true"
+        data-product-thumb="images/cards/conveyor-lss-1280.webp"
+        data-product-photos='["images/cards/conveyor-lss-1280.webp"]'
+        data-product-desc="Localised Fire Suppression (LSS) for conveyor belts. A pneumatic detection tube runs the length of the belt; when an idler, the drive or the head pulley overheats, the tube bursts at the hot spot and the 230 L cylinder floods stainless spray frames over the belt with water/foam mist — automatic, no power needed."
+        data-product-specs='[{"key":"Technology","val":"Water/foam mist (LSS)"},{"key":"Cylinder Capacity","val":"230 L"},{"key":"Detection","val":"Pneumatic linear detection tube"},{"key":"Activation","val":"Automatic, no power needed"},{"key":"Coverage","val":"Spray frames along the belt + head pulley"},{"key":"Applications","val":"Conveyor belts, transfer points, drives"}]'>
+        <div class="product-card__media">
+          <img class="product-card__img" src="images/cards/conveyor-lss-640.webp" srcset="images/cards/conveyor-lss-640.webp 640w, images/cards/conveyor-lss-1280.webp 1280w" sizes="(max-width: 600px) 40vw, 46vw" width="640" height="480" alt="" loading="lazy" decoding="async">
+        </div>
+        <div class="product-card__body">
+          <div class="product-card__index">13</div>
+          <h3 class="product-card__name" id="pc-13-name">Conveyor Fire Suppression</h3>
+          <p class="product-card__desc" id="pc-13-desc">Spray frames and detection along the belt.</p>
           <div class="product-card__cta" aria-hidden="true">View Details →</div>
         </div>
       </div>
@@ -493,7 +528,7 @@
             <option>Inferno Attac Bakkie (2CU / 4CU)</option>
             <option>Inferno Attac Trailer</option>
             <option>Inferno Attac Skiddy</option>
-            <option>Inferno Beast</option>
+            <!-- <option>Inferno Beast</option> hidden for now -->
             <option>Vehicle Protection Systems (VSS)</option>
             <option>Wall Guard / Mobile Guard</option>
             <option>Localised Fire Suppression (LSS)</option>
@@ -541,11 +576,11 @@
   <!-- Lenis momentum smooth-scroll (window.Lenis). -->
   <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.14/dist/lenis.min.js"></script>
 
-  <script type="module" src="drawer-viewer.js?v=site279"></script>
+  <script type="module" src="drawer-viewer.js?v=site306"></script>
   <script type="module" src="product-viewer-ui.js?v=14"></script>
   <script type="module" src="product-interaction.js?v=15"></script>
-  <script type="module" src="showcase.js?v=76"></script>
-  <script type="module" src="product-sheet.js?v=127"></script>
+  <script type="module" src="showcase.js?v=80"></script>
+  <script type="module" src="product-sheet.js?v=129"></script>
   <script type="module" src="micro.js?v=3"></script>
 
   <!-- Static hero boot — replaces cinematic.js: smooth-scroll, reveal, products cover. -->
@@ -764,6 +799,7 @@
         '09': { family: 'Portable · wall',     serviceKey: 'guard' },
         '10': { family: 'Fixed · localised',   serviceKey: 'localised' },
         '11': { family: 'Fixed · transformer', serviceKey: 'transformer' },
+        '13': { family: 'Fixed · conveyor',    serviceKey: 'localised' },
       };
 
       let currentName = '';

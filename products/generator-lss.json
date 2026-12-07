@@ -1,0 +1,45 @@
+{
+ "schema": "inferno.product/1",
+ "id": "generator-lss",
+ "identity": {
+  "name": {
+   "value": "Generator Fire Suppression",
+   "status": "draft"
+  },
+  "category": {
+   "value": "Fixed installation",
+   "status": "draft"
+  }
+ },
+ "keyFeatures": [
+  {
+   "title": "Detects at the engine",
+   "description": "A pressurised detection line runs through the generator room; heat at the engine bursts it right where the fire starts."
+  },
+  {
+   "title": "Mist from every nozzle",
+   "description": "The cylinders discharge through stainless spray nozzles around the room - ultra-fine water mist (50-100 microns) that cools and starves the fire."
+  },
+  {
+   "title": "Always on, no operator",
+   "description": "Fully automatic, no power needed: the pressure drop opens the cylinder valves on its own."
+  }
+ ],
+ "viewer": {
+  "presentation": {
+   "modes": {
+    "full": true,
+    "system": false,
+    "gun": false,
+    "cutaway": false,
+    "riteline": false,
+    "gensetSystem": true,
+    "genset": true
+   }
+  },
+  "camera": {
+   "fill": 0.8,
+   "fillPortrait": 0.9
+  }
+ }
+}

@@ -21,9 +21,10 @@ function init(root) {
     'extinguishers': ['images/showcase/extinguishers-700.webp?v=1', 'images/showcase/extinguishers-1400.webp?v=1'],
     'wall-guard-130l': ['images/showcase/wall-guard-130l-700.webp?v=1', 'images/showcase/wall-guard-130l-1400.webp?v=1'],
     'wall-guard-50l': ['images/showcase/wall-guard-50l-700.webp?v=1', 'images/showcase/wall-guard-50l-1400.webp?v=1'],
-    'generator-lss': ['images/showcase/generator-lss-700.webp?v=1', 'images/showcase/generator-lss-1400.webp?v=1'],
-    'transformer-lss': ['images/showcase/transformer-lss-700.webp?v=1', 'images/showcase/transformer-lss-1400.webp?v=1'],
+    'generator-lss': ['images/showcase/generator-lss-3d-700.webp?v=1', 'images/showcase/generator-lss-3d-1400.webp?v=1'],   // Phase 143: the ZEST genset model
+    'transformer-lss': ['images/showcase/transformer-lss-3d-700.webp?v=1', 'images/showcase/transformer-lss-3d-1400.webp?v=1'],   // Phase 143: the TRS model
     'riteline-box': ['images/showcase/riteline-box-700.webp?v=1', 'images/showcase/riteline-box-1400.webp?v=1'],   // Phase 127
+    'conveyor-lss': ['images/showcase/conveyor-lss-3d-700.webp?v=1', 'images/showcase/conveyor-lss-3d-1400.webp?v=1'],   // Phase 146: the conveyor model
   };
   // each product's own logo (the name, as the brand writes it)
   const LOGO = {
@@ -47,11 +48,11 @@ function init(root) {
   // glow per product: red for the red-cylinder rigs, amber for the haul truck, cool mist for generator rooms, copper for transformers
   const GLOW = { 'attac-unit-2cu': '#e4202c', 'attac-bakkie-4cu': '#d81d3a', 'attac-trailer': '#ef3a24', 'inferno-beast': '#c9472a',
     'skiddy': '#e02a2a', 'vss': '#e3a12c', 'extinguishers': '#e5202a', 'wall-guard-130l': '#c8202e', 'wall-guard-50l': '#e2372e',
-    'generator-lss': '#3fa6e0', 'transformer-lss': '#d97a3a', 'riteline-box': '#e4202c' };
+    'generator-lss': '#3fa6e0', 'transformer-lss': '#d97a3a', 'riteline-box': '#e4202c', 'conveyor-lss': '#e0782a' };
   // short rail names (the stage shows the full name)
   const SHORT = { 'attac-unit-2cu': 'Attac 2CU', 'attac-bakkie-4cu': 'Attac 4CU', 'attac-trailer': 'Attac Trailer', 'inferno-beast': 'Beast',
     'skiddy': 'Skiddy', 'vss': 'VSS', 'extinguishers': 'Extinguishers', 'wall-guard-130l': 'Wall Guard 130 L', 'wall-guard-50l': 'Wall Guard 50 L',
-    'generator-lss': 'Generator', 'transformer-lss': 'Transformer', 'riteline-box': 'Riteline' };
+    'generator-lss': 'Generator', 'transformer-lss': 'Transformer', 'riteline-box': 'Riteline', 'conveyor-lss': 'Conveyor' };
   // three headline numbers, from the card's own specs
   const pickStats = card => {
     let specs = []; try { specs = JSON.parse(card.dataset.productSpecs || '[]'); } catch (e) {}
@@ -440,6 +441,7 @@ function init(root) {
       const token = ++L.token;
       root.classList.remove('has-3d'); L.view = null; setActive(null); sprayOff();
       if (window.DrawerViewer && window.DrawerViewer.setRiteline) { window.DrawerViewer.setRiteline(false); rlCaptions(false); }   // Phase 127
+      gsOff();   // Phase 136
       L.url = glb;
       loader.start(it);
       L.ready = (async () => {
@@ -488,6 +490,12 @@ function init(root) {
   }
   function apply(view) {
     const DV = window.DrawerViewer, vss = /vss/.test(items[cur].card.dataset.productGlb || '');
+    if (/genset|transformer-lss|conveyor-lss/.test(items[cur].card.dataset.productGlb || '') && DV.setGenset) {   // Phase 136: the genset's own System view + sequence (Phase 142: + the transformer, Phase 146: + the conveyor)
+      const gl = items[cur].card.dataset.productGlb || '', seq = /transformer-lss/.test(gl) ? 'tr' : /conveyor-lss/.test(gl) ? 'cv' : 'gs';
+      if (view === 'activate') { const on = !(L.view === 'activate' && DV.getGenset()); DV.setGensetSystem(false); DV.setGenset(on); setActive(on ? 'activate' : null); L.view = on ? 'activate' : null; rlCaptions(on, seq); return; }
+      if (view === 'system') { const on = !(L.view === 'system' && DV.getGensetSystem()); DV.setGenset(false); rlCaptions(false); DV.setGensetSystem(on); setActive(on ? 'system' : null); L.view = on ? 'system' : null; return; }
+      gsOff(); if (view === 'full') DV.resetView(); L.view = view; return;
+    }
     if (/riteline/.test(items[cur].card.dataset.productGlb || '') && DV.setRiteline) {   // Phase 127: the Riteline's own sequence
       if (view === 'activate') { const on = !(L.view === 'activate' && DV.getRiteline()); DV.setRiteline(on); setActive(on ? 'activate' : null); L.view = on ? 'activate' : null; rlCaptions(on); return; }
       DV.setRiteline(false); rlCaptions(false);
@@ -509,22 +517,32 @@ function init(root) {
   // Phase 127: the Riteline's steps, captioned as they happen (how it works, in four lines)
   const RL_STEPS = [[0, '01', 'Electrical panel in service'], [1.2, '02', 'A component catches fire'], [3.3, '03', 'The detection tube bursts right above it'],
     [3.7, '04', 'The agent blasts out of the burst onto the fire'], [5.4, '05', 'The whole panel floods — fire out, no power needed']];
+  // Phase 136: the genset's steps (Generator LSS)
+  const GS_STEPS = [[0, '01', 'Genset running — the LSS stands guard'], [1.2, '02', 'A fire starts on the engine'], [3.4, '03', 'The detection line bursts at the heat'],
+    [3.65, '04', 'The cylinders open — agent races through the pipework'], [4.6, '05', 'Water mist from every nozzle — the room floods, fire out']];
+  const TR_STEPS = [[0, '01', 'Transformer energised — the LSS stands guard'], [1.2, '02', 'A fire starts on the transformer'], [3.4, '03', 'The detection tube bursts at the heat'],
+    [3.65, '04', 'The cylinder opens — agent races through both spray rings'], [4.6, '05', 'Fine mist from all 12 nozzles — cooled, fire out']];   // Phase 142
+  const CV_STEPS = [[0, '01', 'Conveyor running — the LSS stands guard'], [1.2, '02', 'A fire starts on the belt at the head pulley'], [3.4, '03', 'The detection tube bursts at the heat'],
+    [3.65, '04', 'The cylinder opens — agent races down the spray line'], [4.6, '05', 'Mist from every spray frame along the belt — fire out']];   // Phase 146
+  const gsOff = () => { const DV = window.DrawerViewer; if (DV && DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } if (L.seq === 'gs' || L.seq === 'tr' || L.seq === 'cv') rlCaptions(false); };
   const rlCap = document.createElement('div'); rlCap.className = 'showcase__rlcap'; rlCap.setAttribute('aria-live', 'polite');
   let rlRaf = 0, rlLast = '';
   // Phase 130 (owner: "a rewatch button somewhere"): plays the sequence again from the closed door, while it runs
   const rlReplay = document.createElement('button'); rlReplay.type = 'button'; rlReplay.className = 'showcase__rlreplay';
   rlReplay.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Rewatch</span>';
   rlReplay.addEventListener('click', e => { e.stopPropagation(); const DV = window.DrawerViewer; if (!DV || !DV.setRiteline) return;
+    if (L.seq === 'gs' || L.seq === 'tr' || L.seq === 'cv') { const sq = L.seq; DV.setGenset(true); setActive('activate'); L.view = 'activate'; rlCaptions(true, sq); return; }   // Phase 136/142
     DV.setRiteline(true); setActive('activate'); L.view = 'activate'; rlCaptions(true); });
-  function rlCaptions(on) {
-    cancelAnimationFrame(rlRaf); rlLast = ''; root.classList.toggle('is-riteline', !!on);   // the text steps back while the panel opens over it
+  function rlCaptions(on, seq = 'rl') {
+    cancelAnimationFrame(rlRaf); rlLast = ''; root.classList.toggle('is-riteline', !!on); L.seq = on ? seq : null;
+    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = seq === 'gs' || seq === 'tr' || seq === 'cv' ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
     if (!on) { rlCap.classList.remove('is-on'); return; }
     if (!rlCap.isConnected) stage.appendChild(rlCap);
     if (!rlReplay.isConnected) stage.appendChild(rlReplay);
     const tick = () => {
-      const t = window.DrawerViewer && window.DrawerViewer.getRitelineT ? window.DrawerViewer.getRitelineT() : -1;
+      const t = window.DrawerViewer && window.DrawerViewer[getT] ? window.DrawerViewer[getT]() : -1;
       if (t < 0) { rlCap.classList.remove('is-on'); return; }
-      const st = RL_STEPS.filter(x => t >= x[0]).pop();
+      const st = STEPS.filter(x => t >= x[0]).pop();
       if (st && st[1] !== rlLast) { rlLast = st[1]; rlCap.innerHTML = `<span class="showcase__rlcap-n">${st[1]}</span><span class="showcase__rlcap-t">${st[2]}</span>`; rlCap.classList.remove('is-on'); void rlCap.offsetWidth; rlCap.classList.add('is-on'); }
       rlRaf = requestAnimationFrame(tick);
     };
@@ -540,7 +558,7 @@ function init(root) {
     resetOrbit();
     if (!L.on) return;
     ++L.token; L.url = null; L.view = null;
-    const DV = window.DrawerViewer; if (DV) { DV.setSystem(false); DV.setFoam(false); if (DV.setSpin) DV.setSpin(false); if (DV.setRiteline) DV.setRiteline(false); }
+    const DV = window.DrawerViewer; if (DV) { DV.setSystem(false); DV.setFoam(false); if (DV.setSpin) DV.setSpin(false); if (DV.setRiteline) DV.setRiteline(false); if (DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } }
     rlCaptions(false); root.classList.remove('has-3d', 'is-loading'); setActive(null);
   }
   function exitLive() {
@@ -548,7 +566,7 @@ function init(root) {
     if (!L.on) return;
     ++L.token; L.on = false; L.url = null; L.view = null; L.ready = null;
     const DV = window.DrawerViewer, s3 = document.getElementById('drawer-stage-3d');
-    if (DV) { DV.setSystem(false); DV.setFoam(false); if (DV.setSpin) DV.setSpin(false); if (DV.setTransparent) DV.setTransparent(false); DV.close(); }
+    if (DV) { DV.setSystem(false); DV.setFoam(false); if (DV.setSpin) DV.setSpin(false); if (DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } rlCaptions(false); if (DV.setTransparent) DV.setTransparent(false); DV.close(); }
     if (window.__dv) window.__dv.controls.enableZoom = true;
     if (s3 && L.home) L.home.parent.insertBefore(s3, L.home.next && L.home.next.parentNode === L.home.parent ? L.home.next : null);
     L.host.remove(); fsBtn.remove(); hint.remove(); spin.remove(); resetBtn.remove(); povBtn.remove(); sprayOff();

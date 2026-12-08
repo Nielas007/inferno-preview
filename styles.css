@@ -2119,6 +2119,7 @@ body.covered .grain {
 /* 58% touched the "Foam Concentrate" leader at 1024 × 768 on the 4CU (Phase 60); 62% is clear at 1024–2560 px and 360–430 px. */
 .drawer__hud-item--foam { top: 62%; left: 26%; transition-delay: 400ms; }
 .drawer__viewer.is-cut .drawer__hud-item { opacity: 1; transform: none; }
+.drawer__viewer.no-hud .drawer__hud { display: none; }   /* Phase 149: the extinguisher pair (water + foam) */
 .drawer__hud-dot {
   width: 7px; height: 7px; border-radius: 50%;
   background: #7ab4ff;

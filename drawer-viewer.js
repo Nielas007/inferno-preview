@@ -109,7 +109,7 @@ const MAT_PRESETS = {
 // Bakkie studio (2026-09-29, owner-approved): the Attac 2CU / 4CU GLBs carry physically based materials of their own and are
 // shown in the production studio (pbr profile, Inferno stage floor + background, ground occlusion, no contact disc) with a
 // catalogue three-quarter framing. They keep every legacy feature (System, Gun, Cutaway, callouts). No MAT_PRESETS for them.
-const STUDIO_GLB = /models\/(attac-(2|4)cu|genset\/zest-genset|transformer\/transformer-lss|conveyor\/conveyor-lss|riteline\/riteline-box-2kg)\.glb/;   // Phase 147: + the Riteline box (owner: "riteline must have the same background as the rest"). Phase 140: + the genset (owner: "floor and background the same as the VSS")
+const STUDIO_GLB = /models\/(attac-(2|4)cu|genset\/zest-genset|transformer\/transformer-lss|conveyor\/conveyor-lss|riteline\/riteline-box-2kg|extinguishers\/extinguishers-6l)\.glb/;   // Phase 149: + the 6L extinguisher pair (studio floor, own materials, catalogue framing).   // Phase 147: + the Riteline box (owner: "riteline must have the same background as the rest"). Phase 140: + the genset (owner: "floor and background the same as the VSS")
 const STAGE_ONLY_GLB = /models\/riteline\/riteline-box-2kg\.glb/;   // Phase 147: the studio's floor + background only - its framing and its tuned materials stay as approved
 function matKind(both, steelName) {
   if (/glass|glas|window|venster|ruit|windscreen|lens|light/i.test(both)) return null; // leave optics alone
@@ -192,7 +192,7 @@ function buildCallouts(anchors) {
     el.textContent = a.label;
     el.style.cssText = 'position:absolute;font-size:10px;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;color:rgba(236,241,246,0.88);padding:2px 0 4px;border-bottom:1px solid rgba(236,241,246,0.3);transform:translateY(-100%);';
     host.appendChild(el);
-    V.callouts.push({ p: a.p.clone(), dx: a.dx, dy: a.dy, line, dot, el });
+    V.callouts.push({ p: a.p.clone(), dx: a.dx, dy: a.dy, dxP: a.dxP, dyP: a.dyP, sideP: a.sideP, fit: a.fit, line, dot, el });
   }
   wrap.appendChild(host);
   V.calloutHost = host; V.calloutShown = false;
@@ -209,7 +209,22 @@ function updateCallouts(showWanted) {
     _cv.copy(c.p).project(V.camera);
     const behind = _cv.z > 1;
     const sx = (_cv.x * 0.5 + 0.5) * w, sy = (-_cv.y * 0.5 + 0.5) * h;
-    const lx = sx + c.dx, ly = sy + c.dy;
+    // Phase 149 (fit callouts only - the extinguisher pair): phone portrait uses its own offsets, and a label that would leave
+    // the canvas flips to the other side of its dot, then is held inside the canvas. Every other product: unchanged.
+    let dx = c.dx, dy = c.dy, side = dx >= 0 ? 1 : -1;
+    if (c.fit) {
+      const k = w / 390;
+      const P = h > w * 1.2 && c.dyP != null;
+      if (P) { dx = c.dxP * k; dy = c.dyP * k; side = c.sideP || side; }
+      const lw = c.lw || (c.lw = c.el.offsetWidth);
+      if (lw) {
+        if (P) {}   // portrait: sides chosen per label, only held inside
+        else if (side > 0 && sx + dx + lw > w - 6 && sx - dx - lw >= 6) { dx = -dx; side = -1; }
+        else if (side < 0 && sx + dx - lw < 6 && sx - dx + lw <= w - 6) { dx = -dx; side = 1; }
+        const x = sx + dx; dx = (side > 0 ? Math.max(6, Math.min(x, w - 6 - lw)) : Math.min(w - 6, Math.max(x, 6 + lw))) - sx;
+      }
+    }
+    const lx = sx + dx, ly = sy + dy;
     c.dot.setAttribute('cx', sx.toFixed(1)); c.dot.setAttribute('cy', sy.toFixed(1));
     c.line.setAttribute('x1', sx.toFixed(1)); c.line.setAttribute('y1', sy.toFixed(1));
     c.line.setAttribute('x2', lx.toFixed(1)); c.line.setAttribute('y2', ly.toFixed(1));
@@ -217,7 +232,7 @@ function updateCallouts(showWanted) {
     if (c.el.style.visibility !== vis) { c.el.style.visibility = vis; c.line.style.visibility = vis; c.dot.style.visibility = vis; }
     c.el.style.left = lx + 'px';
     c.el.style.top = ly + 'px';
-    c.el.style.transform = c.dx >= 0 ? 'translateY(-100%)' : 'translate(-100%,-100%)';
+    c.el.style.transform = side > 0 ? 'translateY(-100%)' : 'translate(-100%,-100%)';
   }
 }
 
@@ -1030,9 +1045,12 @@ function build() {
       const ms = []; model.traverse(o => { if (o.isMesh && o.visible) ms.push(o); });
       groundOcc = bakeGroundOcclusion(renderer, ms, { groundY: fp.min.y, box: fp });
       studioFrame = stageOnly ? null : buildStudioFrame(model);   // stage-only: the legacy fit keeps its opening view
+      // Phase 149: the extinguisher pair stands side by side across the cut plane, labels toward +X - open on that face (15 deg off
+      // +X, 20 deg up) so both cylinders read side by side and the Cutaway slices exactly the face you were looking at.
+      if (studioFrame && /extinguishers-6l\.glb/.test(url)) studioFrame.dir = new THREE.Vector3(0.908, 0.342, 0.243).normalize();
     }
 
-    let modelAnchors = [], mainRadius = 1;
+    let modelAnchors = [], mainRadius = 1, vesselBox = null;   // Phase 149: vesselBox = several vessels side by side
     if (mainRoots.length) {
       const mb = new THREE.Box3();
       for (const r of mainRoots) mb.union(new THREE.Box3().setFromObject(r));
@@ -1053,6 +1071,11 @@ function build() {
       }
       modelGlow = new THREE.PointLight(0xeef4ff, 0, 2.2, 1.6); modelGlow.position.copy(focal); scene.add(modelGlow);
       modelFocal = focal.clone();
+      // Phase 149: several vessels side by side on one cut plane (the 6L extinguisher pair, meshes Vessel_1, Vessel_2 ...): the cut
+      // and the callouts stay on the first vessel, the Cutaway camera centres on all of them. One vessel (every other product): unchanged.
+      { const vb = new THREE.Box3(); let nv = 0;
+        for (const r of mainRoots) r.traverse(n => { if (n.isMesh && /^vessel_\d+(_\d+)*$/i.test(n.name)) { vb.expandByObject(n); nv++; } });
+        if (nv > 1 && !vb.isEmpty()) { const c = vb.getCenter(new THREE.Vector3()); modelFocal.set(cutConst, c.y, c.z); vesselBox = vb.clone(); } }
 
       // Engineering callouts — anchored to the real components, sitting just
       // behind the cut face on the kept half so the dots land on material.
@@ -1069,6 +1092,23 @@ function build() {
         }
       }
       modelAnchors = anchors;
+      // Phase 149: the extinguisher pair - every label on the cylinder it describes (Vessel_1/Liquid_1/TRotor_*_1 = foam,
+      // _2 = water). dx/dy = desktop (water labels left, foam labels right); dxP/dyP/sideP = phone portrait, px at a 390 px
+      // canvas, into the empty bands above and below the pair; fit = stay on screen.
+      if (vesselBox) {
+        const box = re => { let f = null; model.traverse(n => { if (!f && re.test(n.name)) f = n; }); return f ? new THREE.Box3().setFromObject(f) : null; };
+        const v1 = box(/^Vessel_1$/), v2 = box(/^Vessel_2$/), l1 = box(/^Liquid_1$/), l2 = box(/^Liquid_2$/), r1 = box(/^TRotor_Rotor_1$/);
+        if (v1 && v2 && l1 && l2 && r1) {
+          const at = (b, y) => new THREE.Vector3(ax, y, b.getCenter(new THREE.Vector3()).z);
+          modelAnchors = [
+            { p: at(v2, lerp(v2.min.y, v2.max.y, 0.86)), label: 'Steel Pressure Vessel', dx: -92, dy: -46, dxP: 10,  dyP: -120, sideP: 1 },
+            { p: at(l2, lerp(l2.min.y, l2.max.y, 0.45)), label: 'Water Mist Charge',     dx: -96, dy: 42,  dxP: -106, dyP: 172, sideP: 1 },
+            { p: at(v1, (l1.max.y + v1.max.y) / 2),        label: 'Gas Headspace',         dx: 96,  dy: -40, dxP: 6,    dyP: -122, sideP: 1 },
+            { p: at(l1, lerp(l1.min.y, l1.max.y, 0.45)), label: 'Foam Concentrate',      dx: 96,  dy: 34,  dxP: 107,  dyP: 154, sideP: -1 },
+            { p: at(r1, r1.getCenter(new THREE.Vector3()).y), label: 'T-Rotor · Mist Generator', dx: 86, dy: 62, dxP: 15, dyP: 60, sideP: -1 },
+          ].map(a => Object.assign(a, { fit: true }));
+        }
+      }
     }
 
     // Collect fade groups: truck body (hidden in system/cutaway) and the rest
@@ -1108,6 +1148,7 @@ function build() {
       sysRadius: sysBox.getSize(new THREE.Vector3()).length() * 0.5,
       gunRadius: gunBox ? gunBox.getSize(new THREE.Vector3()).length() * 0.5 : 0.45,
       cutRadius: mainRadius,
+      vesselBox,   // Phase 149
       sysBox: sysBox.clone(),
     };
 
@@ -1166,6 +1207,7 @@ function sprayTexture() {
 // `radius` about `c` fills the frame. Same direction vector as fitBox, so mode
 // changes glide instead of jumping to a different side of the model.
 const VIEW_DIR = new THREE.Vector3(0.60, 0.40, 0.69).normalize();
+const PAIR_CUT_DIR = new THREE.Vector3(1.0, 0.30, 0.16).normalize();   // Phase 149: Cutaway of side-by-side vessels - square onto the cut face
 function orbitPos(c, radius, k) {
   const d = radius / Math.sin(THREE.MathUtils.degToRad(FOV * 0.5)) * k;
   return { x: c.x + VIEW_DIR.x * d, y: c.y + VIEW_DIR.y * d, z: c.z + VIEW_DIR.z * d };
@@ -1186,14 +1228,14 @@ function legacyFill(base = LEGACY_FILL) {
   return v != null ? base * v / LEGACY_FILL : base;
 }
 
-function fitBox(box, fill) {
+function fitBox(box, fill, dir = VIEW_DIR) {   // Phase 149: optional view direction (default: the standard three-quarter)
   const c = box.getCenter(new THREE.Vector3());
   const tgt = c.clone();
   let d = box.getSize(new THREE.Vector3()).length() * 0.5 / Math.sin(THREE.MathUtils.degToRad(FOV * 0.5));
   const cam = V.camera.clone();
   const right = new THREE.Vector3(), up = new THREE.Vector3(), v = new THREE.Vector3();
   for (let pass = 0; pass < 3; pass++) {
-    cam.position.copy(tgt).addScaledVector(VIEW_DIR, d);
+    cam.position.copy(tgt).addScaledVector(dir, d);
     cam.lookAt(tgt);
     cam.updateMatrixWorld(true);
     cam.updateProjectionMatrix();
@@ -1216,7 +1258,7 @@ function fitBox(box, fill) {
   // the legacy orbit may always reach its own framing (Phase 29: on a portrait canvas a tall product needs more distance
   // than the fixed limit, which used to clamp the framing and crop it); the limit only ever grows, never shrinks
   if (V && V.legacyCam && V.controls) V.controls.maxDistance = Math.max(V.legacyCam.maxDistance, d * 1.02);
-  return { pos: tgt.clone().addScaledVector(VIEW_DIR, d), tgt };
+  return { pos: tgt.clone().addScaledVector(dir, d), tgt };
 }
 
 // Bakkie studio framing (2026-09-29): an ORIENTED box (the 2CU GLB stands at ~45 deg to the axes) with forward = centre ->
@@ -4059,6 +4101,7 @@ export const DrawerViewer = {
       camTgt = { x: f.x, y: f.y, z: f.z };
       camPos = auth ? { x: f.x + 2.0, y: f.y + 0.4, z: f.z + 0.65 }
                     : cutPos(f, fr.cutRadius);
+      if (!auth && fr && fr.vesselBox) { const sv = fitBox(fr.vesselBox, legacyFill(0.66), PAIR_CUT_DIR); camPos = sv.pos; camTgt = sv.tgt; }   // Phase 149
     } else if (newMode === 'system') {
       if (auth) camPos = { x: 2.5, y: 1.75, z: 1.85 };
       else { const s = fitBox(fr.sysBox, legacyFill(0.74)); camPos = s.pos; camTgt = s.tgt; }

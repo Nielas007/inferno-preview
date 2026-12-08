@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preload" href="fonts/Gesrics.otf" as="font" type="font/otf" crossorigin />
   <link rel="preload" href="fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=site140" />
+  <link rel="stylesheet" href="styles.css?v=site141" />
   <!-- Three.js via importmap (Phase 70: in the head, before every module — the hero boot is an async module in the body,
        and an import map that arrives after a module has started loading is ignored). -->
   <script type="importmap">
@@ -292,12 +292,16 @@
       <div class="product-card" role="button" tabindex="0" aria-labelledby="pc-07-name" aria-describedby="pc-07-desc"
         data-product-index="07"
         data-product-name="Foam &amp; Water Mist Extinguishers"
+        data-product-glb="models/extinguishers/extinguishers-6l.glb?v=2"
+        data-product-viewer="product-first"
+        data-product-config="products/extinguishers-6l.json?v=1"
+        data-product-model="true"
         data-product-logo="images/IA_WF_logo.png"
-        data-product-thumb="images/drawer-extinguishers.png"
+        data-product-thumb="images/cards/extinguishers-1280.webp?v=149"
         data-product-desc="T-ROTOR® portable extinguishers using ultra-fine mist technology. Safe on live electrical equipment — no risk of electrocution to firefighters, no thermal shock to sensitive ceramics or electronics. Conventional water only applies ~5% of its volume to fire (95% floods the area causing post-fire damage); T-ROTOR® mist evaporates at ~100% in the fire. Creates a thermal-radiation screen letting people survive in close vicinity of a powerful fire. Reduces post-fire damage by ~80%."
         data-product-specs='[{"key":"Product Code","val":"FS-CC-001 (FM) / FS-CC-014 (WM)"},{"key":"Technology","val":"T-ROTOR®"},{"key":"Mist Particle Size","val":"50–100 microns"},{"key":"Electrical Safety","val":"Safe on live equipment"},{"key":"Thermal Shock","val":"None"},{"key":"Mist Efficiency","val":"~100% evaporation (vs ~5% conventional water)"},{"key":"Post-Fire Damage","val":"~80% reduction"},{"key":"People Protection","val":"Thermal radiation screen"}]'>
         <div class="product-card__media">
-          <img class="product-card__img" src="images/cards/extinguishers-640.webp" srcset="images/cards/extinguishers-640.webp 640w, images/cards/extinguishers-1280.webp 1280w" sizes="(max-width: 600px) 40vw, (max-width: 1023px) 46vw, 31vw" width="640" height="480" alt="" loading="lazy" decoding="async">
+          <img class="product-card__img" src="images/cards/extinguishers-640.webp?v=149" srcset="images/cards/extinguishers-640.webp?v=149 640w, images/cards/extinguishers-1280.webp?v=149 1280w" sizes="(max-width: 600px) 40vw, (max-width: 1023px) 46vw, 31vw" width="640" height="480" alt="" loading="lazy" decoding="async">
         </div>
         <div class="product-card__body">
           <div class="product-card__index">07</div>
@@ -576,10 +580,10 @@
   <!-- Lenis momentum smooth-scroll (window.Lenis). -->
   <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.14/dist/lenis.min.js"></script>
 
-  <script type="module" src="drawer-viewer.js?v=site306"></script>
+  <script type="module" src="drawer-viewer.js?v=site307"></script>
   <script type="module" src="product-viewer-ui.js?v=14"></script>
   <script type="module" src="product-interaction.js?v=15"></script>
-  <script type="module" src="showcase.js?v=80"></script>
+  <script type="module" src="showcase.js?v=81"></script>
   <script type="module" src="product-sheet.js?v=129"></script>
   <script type="module" src="micro.js?v=3"></script>
 
@@ -1062,6 +1066,7 @@
           // Phase 67: the hologram scan and HUD pills are the legacy GLBs' cutaway styling; a production asset's Cutaway is its
           // real section and is shown without them (they carry illustrative text, not product data).
           viewer.classList.toggle('is-cut', m === 'cutaway' && !(window.DrawerViewer.production && window.DrawerViewer.production()));
+          viewer.classList.toggle('no-hud', m === 'cutaway' && /extinguishers-6l/.test(currentGlb));   // Phase 149: the extinguisher pair has water AND foam - no 'Foam charge' pill
           viewer.classList.toggle('is-system', m === 'system');
           viewer.classList.toggle('is-gun', m === 'gun');
           resetFoamBtn();
@@ -1148,7 +1153,7 @@
       // for test links. Unknown values do nothing.
       {
         const want = new URLSearchParams(location.search).get('product');
-        const map = { trailer: '4cu-trailer', vss: 'vss-830e', '2cu': 'attac-2cu', '4cu': 'attac-4cu', skiddy: 'skiddy' };
+        const map = { trailer: '4cu-trailer', vss: 'vss-830e', '2cu': 'attac-2cu', '4cu': 'attac-4cu', skiddy: 'skiddy', extinguishers: 'extinguishers/extinguishers-6l' };   // Phase 149: + the 6L extinguishers
         const card = want && map[want.toLowerCase()] && document.querySelector(`.product-card[data-product-glb^="models/${map[want.toLowerCase()]}."]`);
         if (card) {
           const go = () => { card.scrollIntoView({ block: 'center' }); setTimeout(() => open(card), 350); };

@@ -1,0 +1,32 @@
+{
+ "schema": "inferno.product/1",
+ "id": "extinguishers-6l",
+ "keyFeatures": [
+  {
+   "title": "T-ROTOR® mist inside",
+   "description": "The T-Rotor sits at the bottom of every cylinder and turns the charge into an ultra-fine 50-100 micron mist."
+  },
+  {
+   "title": "Safe on live equipment",
+   "description": "No risk of electrocution to the operator, no thermal shock to sensitive ceramics or electronics."
+  },
+  {
+   "title": "~100% evaporation",
+   "description": "The mist evaporates in the fire instead of flooding the area, cutting post-fire damage."
+  }
+ ],
+ "viewer": {
+  "presentation": {
+   "modes": {
+    "full": true,
+    "system": false,
+    "gun": false,
+    "cutaway": true
+   }
+  },
+  "camera": {
+   "fill": 0.8,
+   "fillPortrait": 0.9
+  }
+ }
+}

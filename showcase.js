@@ -18,7 +18,7 @@ function init(root) {
     'inferno-beast': ['images/showcase/inferno-beast-700.webp?v=1', 'images/showcase/inferno-beast-1400.webp?v=1'],
     'skiddy': ['images/showcase/skiddy-700.webp?v=1', 'images/showcase/skiddy-1400.webp?v=1'],
     'vss': ['images/showcase/vss-700.webp?v=1', 'images/showcase/vss-1400.webp?v=1'],
-    'extinguishers': ['images/showcase/extinguishers-700.webp?v=1', 'images/showcase/extinguishers-1400.webp?v=1'],
+    'extinguishers': ['images/showcase/extinguishers-700.webp?v=2', 'images/showcase/extinguishers-1400.webp?v=2'],   // Phase 149: the 3D pair (Foam + Water Mist)
     'wall-guard-130l': ['images/showcase/wall-guard-130l-700.webp?v=1', 'images/showcase/wall-guard-130l-1400.webp?v=1'],
     'wall-guard-50l': ['images/showcase/wall-guard-50l-700.webp?v=1', 'images/showcase/wall-guard-50l-1400.webp?v=1'],
     'generator-lss': ['images/showcase/generator-lss-3d-700.webp?v=1', 'images/showcase/generator-lss-3d-1400.webp?v=1'],   // Phase 143: the ZEST genset model

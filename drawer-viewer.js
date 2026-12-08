@@ -568,6 +568,25 @@ function build() {
              foam: !!(r.hasGun && ((r.gunRig && r.gunRig.spray) || gunRigOf(r))) && allow('gun'),   // Phase 80: the spray toggle only where a spray rig exists
              gunActivate: !!(r.hasGun && gunRigOf(r)) && allow('gun') };                         // Phase 82: production cannon -> "Activate system"
   }
+  // Phase 150g: wall-mounted products. In the drawer the unit hangs on its wall (front half only, no idle spin, no floor shadow);
+  // in the showcase (see-through mode) the wall is hidden and the unit stands free on the showroom floor like every other product.
+  function wallSolo(r) {
+    if (!r || !r.wallMeshes) return false;
+    const solo = TRANSP;
+    for (const m of r.wallMeshes) m.visible = !solo;
+    r.bbox = solo ? r.unitBox : r.fullBox;
+    return true;
+  }
+  function wallLimits(r) {
+    V.wallMount = !!(r && r.wallMeshes) && !TRANSP;
+    shadowCatcher.visible = !V.wallMount;   // a hanging unit's key-light shadow on the floor reads as a black box; its shadow on the wall stays
+    if (V.controls) { V.controls.minAzimuthAngle = V.wallMount ? Math.PI / 2 - 1.22 : -Infinity; V.controls.maxAzimuthAngle = V.wallMount ? Math.PI / 2 + 1.22 : Infinity; if (V.wallMount) V.controls.autoRotate = false; }
+  }
+  V.wallRefresh = () => {   // setTransparent while a wall unit is shown
+    const r = V.models[V.url]; if (!wallSolo(r)) return;
+    if (r.studio && V.floor === stageFloor) { stageFloor.position.y = r.bbox.min.y + 0.002; shadowCatcher.position.y = Math.max(0, stageFloor.position.y + 0.001); if (V.stageState) V.stageState.floorY = stageFloor.position.y; }
+    wallLimits(r); ao.setBox(r.bbox); V.renderer.shadowMap.needsUpdate = true;
+  };
   function showOnly(url) {
     for (const k in V.models) {
       const r = V.models[k], on = (k === url);
@@ -579,6 +598,7 @@ function build() {
     }
     const r = V.models[url];
     if (!r) return;
+    wallSolo(r);   // Phase 150g
     V.truckMeshes = r.truckMeshes; V.allRig = r.allRig;
     V.cylFocal = r.cylFocal; cylGlow = r.cylGlow || null;
     // Renderer profile for this product: production assets get the PBR foundation,
@@ -595,9 +615,7 @@ function build() {
     buildCallouts(r.anchors);            // empty list clears the 4CU's callouts
     V.url = url; V.loaded = true;
     // Phase 150f: a wall-mounted product is only seen from the front half (+/-70 deg about its front, three +X) and never idle-spins.
-    V.wallMount = /wallguard-130l\.glb/.test(url);
-    shadowCatcher.visible = !V.wallMount;   // a hanging unit's key-light shadow on the floor reads as a black box; its shadow on the wall stays
-    if (V.controls) { V.controls.minAzimuthAngle = V.wallMount ? Math.PI / 2 - 1.22 : -Infinity; V.controls.maxAzimuthAngle = V.wallMount ? Math.PI / 2 + 1.22 : Infinity; if (V.wallMount) V.controls.autoRotate = false; }
+    wallLimits(r);
     if (floorOcc) { floorOcc(); floorOcc = null; }
     if (r.production && r.hulls) {
       pcam.setProduct(r.hulls);
@@ -612,7 +630,7 @@ function build() {
     } else if (r.studio) {
       // the production studio for a legacy GLB: stage floor + Inferno background + its own baked ground occlusion
       floor.visible = false; stageFloor.visible = true; V.floor = stageFloor;
-      stageFloor.position.y = /wallguard-130l\.glb/.test(url) ? r.bbox.min.y + 0.002 : floorY(r.bbox.min.y, r.bbox.max.y - r.bbox.min.y);   // Phase 150f: a wall stands ON the floor (no stage gap)
+      stageFloor.position.y = r.wallMeshes ? r.bbox.min.y + 0.002 : floorY(r.bbox.min.y, r.bbox.max.y - r.bbox.min.y);   // Phase 150f: a wall stands ON the floor (no stage gap)
       shadowCatcher.position.y = Math.max(0, stageFloor.position.y + 0.001);
       if (r.groundOcc) floorOcc = applyGroundOcclusion(stageFloor, r.groundOcc, floor.geometry.parameters.radius);
       V.stageState = { background: applyBackground({ ...STAGE, floor: stageFloor }, STAGE_CONFIG.background), floorY: stageFloor.position.y, contact: r.groundOcc ? 'occlusion' : 'none', environment: 'horizon' };
@@ -1194,6 +1212,11 @@ function build() {
                       hasGun: gunSet.size > 0, hasCut: !!modelFocal, hasCarrier: truckMeshes.length > 0,
                       authored: /inferno-attac-4cu/.test(url),
                       cutStart: cutStart, cutConst: cutConst, studio, groundOcc, studioFrame };
+    { // Phase 150g: a wall-mounted unit keeps its wall apart - the showcase shows the unit alone, standing on the showroom floor
+      const rec = V.models[url], wallMeshes = [], unitBox = new THREE.Box3();
+      model.traverse(o => { if (!o.isMesh || !o.visible) return; if (WALL_MOUNT.test(o.name) || (o.parent && WALL_MOUNT.test(o.parent.name))) wallMeshes.push(o); else unitBox.expandByObject(o); });
+      if (wallMeshes.length && !unitBox.isEmpty()) Object.assign(rec, { wallMeshes, unitBox, fullBox: rec.bbox });
+    }
     showOnly(url);
     }, undefined, (err) => { console.error('[drawer-viewer] GLB failed', url, err); if (loaderEl) loaderEl.textContent = 'Model unavailable'; loadFailed(url); });
   };
@@ -4205,7 +4228,7 @@ export const DrawerViewer = {
   frameWhole() { if (!V || !V.pcam || !V.pcam.active) return false; const dir = V.camera.position.clone().sub(V.controls.target);
     V.pcam.moveTo(V.pcam.framing('full', { direction: dir.lengthSq() > 1e-8 ? dir : null })); return true; },
   setPolarLock(rad) { if (V && V.pcam) V.pcam.polarLock = rad == null ? null : rad; return true; },   // Phase 103: lock the tilt (showcase turntable)
-  setTransparent(on) { TRANSP = !!on; TURN.az0 = null; if (!TRANSP) this.setSkybox(null); if (!TRANSP) { for (const [L, p0] of TURN.base) { L.position.copy(p0); L.updateMatrixWorld(); } TURN.base = []; this.setFloorGlow(null); this.setPlinth(null); this.setRoom(null); } return TRANSP; },
+  setTransparent(on) { TRANSP = !!on; TURN.az0 = null; if (V && V.wallRefresh) V.wallRefresh(); if (!TRANSP) this.setSkybox(null); if (!TRANSP) { for (const [L, p0] of TURN.base) { L.position.copy(p0); L.updateMatrixWorld(); } TURN.base = []; this.setFloorGlow(null); this.setPlinth(null); this.setRoom(null); } return TRANSP; },
   // Phase 102: the showroom built in Blender — a 360° equirectangular panorama, ground-projected so the product stands on its
   // floor with true perspective at any orbit angle, plus the same room as the product's environment light (reflections).
   //   opts: { url, envUrl, heightM (panorama centre above the floor), radiusM (room radius), productHeightM, angle (radians) }

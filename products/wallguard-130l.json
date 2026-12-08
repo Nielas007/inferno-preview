@@ -1,0 +1,32 @@
+{
+ "schema": "inferno.product/1",
+ "id": "wallguard-130l",
+ "keyFeatures": [
+  {
+   "title": "T-ROTOR® inside",
+   "description": "The T-Rotor at the bottom of the cylinder turns the foam charge into a fine mist."
+  },
+  {
+   "title": "Wall-mounted",
+   "description": "Fixed to the wall on its own backboard - always in the same place, always ready."
+  },
+  {
+   "title": "Swivel hose reel",
+   "description": "Hose on a swivel reel for smooth operation, controlled deployment and fast rewind."
+  }
+ ],
+ "viewer": {
+  "presentation": {
+   "modes": {
+    "full": true,
+    "system": false,
+    "gun": false,
+    "cutaway": true
+   }
+  },
+  "camera": {
+   "fill": 0.74,
+   "fillPortrait": 0.88
+  }
+ }
+}

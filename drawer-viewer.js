@@ -109,7 +109,7 @@ const MAT_PRESETS = {
 // Bakkie studio (2026-09-29, owner-approved): the Attac 2CU / 4CU GLBs carry physically based materials of their own and are
 // shown in the production studio (pbr profile, Inferno stage floor + background, ground occlusion, no contact disc) with a
 // catalogue three-quarter framing. They keep every legacy feature (System, Gun, Cutaway, callouts). No MAT_PRESETS for them.
-const STUDIO_GLB = /models\/(attac-(2|4)cu|genset\/zest-genset|transformer\/transformer-lss|conveyor\/conveyor-lss|riteline\/riteline-box-2kg|extinguishers\/extinguishers-6l)\.glb/;   // Phase 149: + the 6L extinguisher pair (studio floor, own materials, catalogue framing).   // Phase 147: + the Riteline box (owner: "riteline must have the same background as the rest"). Phase 140: + the genset (owner: "floor and background the same as the VSS")
+const STUDIO_GLB = /models\/(attac-(2|4)cu|genset\/zest-genset|transformer\/transformer-lss|conveyor\/conveyor-lss|riteline\/riteline-box-2kg|extinguishers\/extinguishers-6l|wallguard\/wallguard-(50l|130l))\.glb/;   // Phase 149: + the 6L extinguisher pair (studio floor, own materials, catalogue framing).   // Phase 147: + the Riteline box (owner: "riteline must have the same background as the rest"). Phase 140: + the genset (owner: "floor and background the same as the VSS")
 const STAGE_ONLY_GLB = /models\/riteline\/riteline-box-2kg\.glb/;   // Phase 147: the studio's floor + background only - its framing and its tuned materials stay as approved
 function matKind(both, steelName) {
   if (/glass|glas|window|venster|ruit|windscreen|lens|light/i.test(both)) return null; // leave optics alone
@@ -594,6 +594,10 @@ function build() {
     systemOn = false;                    // every product swap starts un-discharged
     buildCallouts(r.anchors);            // empty list clears the 4CU's callouts
     V.url = url; V.loaded = true;
+    // Phase 150f: a wall-mounted product is only seen from the front half (+/-70 deg about its front, three +X) and never idle-spins.
+    V.wallMount = /wallguard-130l\.glb/.test(url);
+    shadowCatcher.visible = !V.wallMount;   // a hanging unit's key-light shadow on the floor reads as a black box; its shadow on the wall stays
+    if (V.controls) { V.controls.minAzimuthAngle = V.wallMount ? Math.PI / 2 - 1.22 : -Infinity; V.controls.maxAzimuthAngle = V.wallMount ? Math.PI / 2 + 1.22 : Infinity; if (V.wallMount) V.controls.autoRotate = false; }
     if (floorOcc) { floorOcc(); floorOcc = null; }
     if (r.production && r.hulls) {
       pcam.setProduct(r.hulls);
@@ -608,7 +612,7 @@ function build() {
     } else if (r.studio) {
       // the production studio for a legacy GLB: stage floor + Inferno background + its own baked ground occlusion
       floor.visible = false; stageFloor.visible = true; V.floor = stageFloor;
-      stageFloor.position.y = floorY(r.bbox.min.y, r.bbox.max.y - r.bbox.min.y);
+      stageFloor.position.y = /wallguard-130l\.glb/.test(url) ? r.bbox.min.y + 0.002 : floorY(r.bbox.min.y, r.bbox.max.y - r.bbox.min.y);   // Phase 150f: a wall stands ON the floor (no stage gap)
       shadowCatcher.position.y = Math.max(0, stageFloor.position.y + 0.001);
       if (r.groundOcc) floorOcc = applyGroundOcclusion(stageFloor, r.groundOcc, floor.geometry.parameters.radius);
       V.stageState = { background: applyBackground({ ...STAGE, floor: stageFloor }, STAGE_CONFIG.background), floorY: stageFloor.position.y, contact: r.groundOcc ? 'occlusion' : 'none', environment: 'horizon' };
@@ -1043,14 +1047,20 @@ function build() {
     if (studio) {
       aoBlob.visible = false;
       const ms = []; model.traverse(o => { if (o.isMesh && o.visible) ms.push(o); });
+      { const wall = ms.filter(o => WALL_MOUNT.test(o.name)); if (wall.length) ms.splice(0, ms.length, ...wall); }   // Phase 150f: a hanging unit leaves no floor footprint - only the wall's foot grounds
       groundOcc = bakeGroundOcclusion(renderer, ms, { groundY: fp.min.y, box: fp });
       studioFrame = stageOnly ? null : buildStudioFrame(model);   // stage-only: the legacy fit keeps its opening view
       // Phase 149: the extinguisher pair stands side by side across the cut plane, labels toward +X - open on that face (15 deg off
       // +X, 20 deg up) so both cylinders read side by side and the Cutaway slices exactly the face you were looking at.
       if (studioFrame && /extinguishers-6l\.glb/.test(url)) studioFrame.dir = new THREE.Vector3(0.908, 0.342, 0.243).normalize();
+      // Phase 150: the Wall Guard 50 L stand faces +X (export150 turns it so the Cutaway opens the cylinder's front half) - open on
+      // its front, 38 deg toward the reel side (-Z), 16 deg up (like its card photo).
+      if (studioFrame && /wallguard-50l\.glb/.test(url)) { studioFrame.dir = new THREE.Vector3(0.757, 0.276, -0.592).normalize(); studioFrame.fitH = 0.64; }
+      // Phase 150f: the Wall Guard wall unit (card 08) - same front angle as the stand; the wall behind it is left out of the framing
+      if (studioFrame && /wallguard-130l\.glb/.test(url)) { studioFrame.dir = new THREE.Vector3(0.757, 0.276, -0.592).normalize(); studioFrame.fitH = 0.7; }   // 1.9 m tall: clear of the top bar / nav
     }
 
-    let modelAnchors = [], mainRadius = 1, vesselBox = null;   // Phase 149: vesselBox = several vessels side by side
+    let modelAnchors = [], mainRadius = 1, vesselBox = null, soloCut = null;   // Phase 149: vesselBox = several vessels side by side; Phase 150: soloCut = one vessel with its own Cutaway shot
     if (mainRoots.length) {
       const mb = new THREE.Box3();
       for (const r of mainRoots) mb.union(new THREE.Box3().setFromObject(r));
@@ -1092,6 +1102,19 @@ function build() {
         }
       }
       modelAnchors = anchors;
+      // Phase 150 (Wall Guard 50 L): the T-Rotor label sits ON the rotor (TRotor_Rotor mesh), and the Cutaway frames the
+      // cylinder from its open side, a little to the front. Products without a TRotor_Rotor mesh: unchanged.
+      if (!vesselBox) {
+        let rot = null; model.traverse(n => { if (!rot && /^TRotor_Rotor/.test(n.name)) rot = n; });
+        if (rot) { const rc = new THREE.Box3().setFromObject(rot).getCenter(new THREE.Vector3()); anchors[0].p.set(ax, rc.y, rc.z); anchors[0].dy = 58; }
+        if (shellBox && /wallguard-(50l|130l)\.glb/.test(url)) {
+          soloCut = shellBox.clone();
+          // the neck makes the shell box tall: Gas Headspace sits just above the charge so its dot clears the vessel's dot
+          const gas = anchors.find(a => a.label === 'Gas Headspace');
+          if (gas && liquidSrc) { const fb = new THREE.Box3().setFromObject(liquidSrc); gas.p.y = fb.max.y + (shellBox.max.y - fb.max.y) * 0.3; }
+          for (const a of anchors) a.fit = true;   // phones: labels stay on screen (flip / hold inside)
+        }
+      }
       // Phase 149: the extinguisher pair - every label on the cylinder it describes (Vessel_1/Liquid_1/TRotor_*_1 = foam,
       // _2 = water). dx/dy = desktop (water labels left, foam labels right); dxP/dyP/sideP = phone portrait, px at a 390 px
       // canvas, into the empty bands above and below the pair; fit = stay on screen.
@@ -1126,6 +1149,7 @@ function build() {
     const truckMeshes = [], allRig = [];
     model.traverse(n => {
       if (!n.isMesh || !n.material || Array.isArray(n.material)) return;
+      if (WALL_MOUNT.test(n.name)) return;   // Phase 150f: the wall a wall unit hangs on stays solid in every mode
       const rec = { mesh: n, mat: n.material, o0: (n.material.opacity ?? 1), t0: !!n.material.transparent, d0: (n.material.depthWrite !== false), c0: n.castShadow, on: false };
       if (!inSystem(n)) { truckMeshes.push(rec); return; }
       rec.isFocus = inFocus(n);              // sliced cylinder + rotor (cutaway focus)
@@ -1149,6 +1173,7 @@ function build() {
       gunRadius: gunBox ? gunBox.getSize(new THREE.Vector3()).length() * 0.5 : 0.45,
       cutRadius: mainRadius,
       vesselBox,   // Phase 149
+      soloCut,     // Phase 150
       sysBox: sysBox.clone(),
     };
 
@@ -1207,7 +1232,8 @@ function sprayTexture() {
 // `radius` about `c` fills the frame. Same direction vector as fitBox, so mode
 // changes glide instead of jumping to a different side of the model.
 const VIEW_DIR = new THREE.Vector3(0.60, 0.40, 0.69).normalize();
-const PAIR_CUT_DIR = new THREE.Vector3(1.0, 0.30, 0.16).normalize();   // Phase 149: Cutaway of side-by-side vessels - square onto the cut face
+const PAIR_CUT_DIR = new THREE.Vector3(1.0, 0.30, 0.16).normalize();
+const SOLO_CUT_DIR = new THREE.Vector3(1.0, 0.32, -0.42).normalize();   // Phase 150: one tall vessel - onto its cut face (+X = the Wall Guard's front); the mode switch keeps the user's angle, so this only sets target + distance   // Phase 149: Cutaway of side-by-side vessels - square onto the cut face
 function orbitPos(c, radius, k) {
   const d = radius / Math.sin(THREE.MathUtils.degToRad(FOV * 0.5)) * k;
   return { x: c.x + VIEW_DIR.x * d, y: c.y + VIEW_DIR.y * d, z: c.z + VIEW_DIR.z * d };
@@ -1264,10 +1290,12 @@ function fitBox(box, fill, dir = VIEW_DIR) {   // Phase 149: optional view direc
 // Bakkie studio framing (2026-09-29): an ORIENTED box (the 2CU GLB stands at ~45 deg to the axes) with forward = centre ->
 // headlights; the catalogue camera looks at the front three-quarter from 20 deg up, and the distance is solved so the vehicle
 // fills 76 % of the frame width (at most 80 % of its height) on any canvas aspect.
+// Phase 150f: a wall a product hangs on (Wall_Mount node) - environment, not product: never framed, never faded.
+const WALL_MOUNT = /^wall_?mount/i;
 function buildStudioFrame(model) {
   model.updateMatrixWorld(true);
   const pts = [], hp = [], v = new THREE.Vector3();
-  model.traverse(o => { if (!o.isMesh || !o.visible) return; const pa = o.geometry.attributes.position, st = Math.max(1, Math.floor(pa.count / 3000)), head = /headlight/i.test(o.name);
+  model.traverse(o => { if (!o.isMesh || !o.visible || WALL_MOUNT.test(o.name)) return; const pa = o.geometry.attributes.position, st = Math.max(1, Math.floor(pa.count / 3000)), head = /headlight/i.test(o.name);
     for (let i = 0; i < pa.count; i += st) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); pts.push(v.clone()); if (head) hp.push(v.clone()); } });
   if (!pts.length) return null;
   const c = new THREE.Vector3(); for (const q of pts) c.add(q); c.multiplyScalar(1 / pts.length);
@@ -1289,7 +1317,7 @@ function fitStudio(sf) {
   const span = d => { cam.position.copy(tgt).addScaledVector(sf.dir, d); cam.lookAt(tgt); cam.updateMatrixWorld(true); cam.updateProjectionMatrix();
     let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const q of sf.corners) { v.copy(q).project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
     return [(x1 - x0) / 2, (y1 - y0) / 2]; };
-  let lo = 0.3, hi = 200; for (let i = 0; i < 48; i++) { const m = (lo + hi) / 2, [w, h] = span(m); if (w > 0.76 || h > 0.8) lo = m; else hi = m; }
+  let lo = 0.3, hi = 200; for (let i = 0; i < 48; i++) { const m = (lo + hi) / 2, [w, h] = span(m); if (w > 0.76 || h > (sf.fitH || 0.8)) lo = m; else hi = m; }   // Phase 150: sf.fitH = a tall product's own height share
   if (V.legacyCam && V.controls) V.controls.maxDistance = Math.max(V.legacyCam.maxDistance, hi * 1.25);
   return { pos: tgt.clone().addScaledVector(sf.dir, hi), tgt };
 }
@@ -2550,7 +2578,8 @@ function frame() {
 
   // Resume the gentle auto-rotate after 10s of no interaction (all orbit
   // modes — full, system, gun). The gun itself never rotates; the VIEW does.
-  if (SPIN.on) { if (!userInteracting) { V.controls.autoRotate = true; V.controls.autoRotateSpeed = SPIN.speed; } }   // Phase 104
+  if (V.wallMount) V.controls.autoRotate = false;   // Phase 150f: a wall unit holds its angle
+  else if (SPIN.on) { if (!userInteracting) { V.controls.autoRotate = true; V.controls.autoRotateSpeed = SPIN.speed; } }   // Phase 104
   else if ((mode === 'full' || mode === 'system' || mode === 'gun') && !userInteracting && !V.controls.autoRotate &&   // Phase 101/102: in the Blender room the idle turn is natural again
       lastInteract && (performance.now() - lastInteract > IDLE_RESUME_MS) && !(COARSE && performance.now() - lastInteract > 45000)) {
     V.controls.autoRotate = true;
@@ -4102,6 +4131,7 @@ export const DrawerViewer = {
       camPos = auth ? { x: f.x + 2.0, y: f.y + 0.4, z: f.z + 0.65 }
                     : cutPos(f, fr.cutRadius);
       if (!auth && fr && fr.vesselBox) { const sv = fitBox(fr.vesselBox, legacyFill(0.66), PAIR_CUT_DIR); camPos = sv.pos; camTgt = sv.tgt; }   // Phase 149
+      else if (!auth && fr && fr.soloCut) { const sv = fitBox(fr.soloCut, legacyFill(innerHeight > innerWidth * 1.2 ? 0.5 : 0.62), SOLO_CUT_DIR); camPos = sv.pos; camTgt = sv.tgt; }   // Phase 150 (phones: room for the labels)
     } else if (newMode === 'system') {
       if (auth) camPos = { x: 2.5, y: 1.75, z: 1.85 };
       else { const s = fitBox(fr.sysBox, legacyFill(0.74)); camPos = s.pos; camTgt = s.tgt; }
@@ -4121,6 +4151,10 @@ export const DrawerViewer = {
     // press never throws away the angle the user orbited to.
     {
       const keep = V.camera.position.clone().sub(V.controls.target);
+      // Phase 150: the extinguisher pair / Wall Guard Cutaway only opens toward +X - when the idle turn has carried the view
+      // away from that side, swing onto the product's own cut direction instead of keeping an angle that shows no cut.
+      if (newMode === 'cutaway' && !auth && fr && (fr.soloCut || fr.vesselBox) && keep.lengthSq() > 1e-6 && keep.clone().normalize().x < 0.6)
+        keep.copy(fr.soloCut ? SOLO_CUT_DIR : PAIR_CUT_DIR);
       if (keep.lengthSq() > 1e-6) {
         const tgt = new THREE.Vector3(camTgt.x, camTgt.y, camTgt.z);
         const dist = new THREE.Vector3(camPos.x, camPos.y, camPos.z).distanceTo(tgt);

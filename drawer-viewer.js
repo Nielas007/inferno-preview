@@ -205,6 +205,10 @@ function updateCallouts(showWanted) {
   if (!show) return;
   const canvas = V.renderer.domElement;
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  // Phase 151: the showcase canvas is wider than a phone screen (bleed + scale) - "inside" means inside the SCREEN
+  let mL = 6, mR = 6;
+  if (V.callouts.some(c => c.fit)) { const cr = canvas.getBoundingClientRect(), k = cr.width / (w || 1) || 1;
+    mL = 6 + Math.max(0, -cr.left) / k; mR = 6 + Math.max(0, cr.right - document.documentElement.clientWidth) / k; }
   for (const c of V.callouts) {
     _cv.copy(c.p).project(V.camera);
     const behind = _cv.z > 1;
@@ -219,12 +223,24 @@ function updateCallouts(showWanted) {
       const lw = c.lw || (c.lw = c.el.offsetWidth);
       if (lw) {
         if (P) {}   // portrait: sides chosen per label, only held inside
-        else if (side > 0 && sx + dx + lw > w - 6 && sx - dx - lw >= 6) { dx = -dx; side = -1; }
-        else if (side < 0 && sx + dx - lw < 6 && sx - dx + lw <= w - 6) { dx = -dx; side = 1; }
-        const x = sx + dx; dx = (side > 0 ? Math.max(6, Math.min(x, w - 6 - lw)) : Math.min(w - 6, Math.max(x, 6 + lw))) - sx;
+        else if (side > 0 && sx + dx + lw > w - mR && sx - dx - lw >= mL) { dx = -dx; side = -1; }
+        else if (side < 0 && sx + dx - lw < mL && sx - dx + lw <= w - mR) { dx = -dx; side = 1; }
+        const x = sx + dx; dx = (side > 0 ? Math.max(mL, Math.min(x, w - mR - lw)) : Math.min(w - mR, Math.max(x, mL + lw))) - sx;
       }
     }
-    const lx = sx + dx, ly = sy + dy;
+    c._q = { sx, sy, lx: sx + dx, ly: sy + dy, side, behind };
+  }
+  // Phase 151: fit labels never sit on top of each other - a label that would overlap one above it moves down just clear of it
+  if (mL + mR > 12) {
+    const q = V.callouts.filter(c => c.fit && !c._q.behind).sort((a, b) => a._q.ly - b._q.ly), box = c => { const lw = c.lw || c.el.offsetWidth, lh = c.lh || (c.lh = c.el.offsetHeight || 18);
+      const x0 = c._q.side > 0 ? c._q.lx : c._q.lx - lw; return [x0, x0 + lw, c._q.ly - lh, c._q.ly, lh]; };
+    for (let i = 1; i < q.length; i++) for (let j = 0; j < i; j++) {
+      const a = box(q[j]), b = box(q[i]);
+      if (a[0] < b[1] + 4 && b[0] < a[1] + 4 && b[2] < a[3] + 3 && a[2] < b[3]) q[i]._q.ly = a[3] + b[4] + 3;
+    }
+  }
+  for (const c of V.callouts) {
+    const { sx, sy, lx, ly, side, behind } = c._q;
     c.dot.setAttribute('cx', sx.toFixed(1)); c.dot.setAttribute('cy', sy.toFixed(1));
     c.line.setAttribute('x1', sx.toFixed(1)); c.line.setAttribute('y1', sy.toFixed(1));
     c.line.setAttribute('x2', lx.toFixed(1)); c.line.setAttribute('y2', ly.toFixed(1));

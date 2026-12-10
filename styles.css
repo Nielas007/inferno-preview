@@ -4824,8 +4824,8 @@ html.has-scrolled .hero__cue { opacity: 0; transform: translate(-50%, 10px); poi
    breathing bloom and a pulse of light that runs along it. The old flat image of Phase 100 is gone.
    ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 .showcase__backdrop { background: none !important; overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 70px, #000 calc(var(--bd-bottom, 100%) - 140px), transparent var(--bd-bottom, 100%));
-  mask-image: linear-gradient(180deg, transparent 0, #000 70px, #000 calc(var(--bd-bottom, 100%) - 140px), transparent var(--bd-bottom, 100%)); }
+  -webkit-mask-image: linear-gradient(180deg, transparent var(--bd-ytop, 0px), #000 calc(var(--bd-ytop, 0px) + 70px), #000 calc(var(--bd-bottom, 100%) - 140px), transparent var(--bd-bottom, 100%));
+  mask-image: linear-gradient(180deg, transparent var(--bd-ytop, 0px), #000 calc(var(--bd-ytop, 0px) + 70px), #000 calc(var(--bd-bottom, 100%) - 140px), transparent var(--bd-bottom, 100%)); }   /* Phase 151: the fade follows a lowered picture */
 .showcase__backdrop::after { content: none !important; }
 .bd-layer { position: absolute; left: var(--bd-x, 0); top: var(--bd-y, 0); width: var(--bd-w, 100%); height: var(--bd-h, 100%);
   background-size: 100% 100%; background-repeat: no-repeat; transform-origin: 50% 75%; will-change: transform; }
@@ -5211,3 +5211,34 @@ html.has-scrolled .hero__cue { opacity: 0; transform: translate(-50%, 10px); poi
 .contact-garage__car img { width: auto; height: clamp(220px, 46vh, 520px); max-width: 34vw; object-fit: contain; }
 .contact-garage__car--mid img { height: clamp(230px, 48vh, 540px); }
 @media (max-width: 900px) { .contact-garage__car img { height: auto; width: 33vw; max-width: none; } .contact-garage__car { margin: 0 -1vw; } }
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   PHASE 151 (owner 2026-12-10: "die button om systems te check is unusable want jy moet af scroll en click en dan weer op om
+   die model te view") — on a phone the view buttons sit right under the product as one compact row (icon + short label), so
+   a tap and its result share the screen; the rail follows, the product text last. The full-screen viewer's icon-only dock
+   gets short labels under its icons.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+.showcase__act-short { display: none; }
+@media (max-width: 900px) {
+  .showcase .showcase__actions { order: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none;
+    gap: 6px; width: 100%; max-width: 560px; align-self: center; padding: 0 14px; margin: -58px 0 12px; }   /* up onto the empty floor under the product */
+  .showcase .showcase__reset { top: 8px; bottom: auto; }   /* the empty corner above the product, clear of the labels */
+  .showcase .showcase__livehint { bottom: 64px; }
+  .showcase .showcase__act { background: rgba(14, 15, 19, 0.72); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .showcase .showcase__act--live { background: linear-gradient(180deg, rgba(60, 12, 16, 0.8), rgba(20, 8, 10, 0.75)); }
+  .showcase .showcase__act { flex-direction: column; justify-content: center; gap: 6px; min-height: 66px; padding: 9px 4px 8px; border-radius: 14px; text-align: center; }
+  .showcase .showcase__act:hover { transform: none; }
+  .showcase .showcase__act-icon { width: 32px; height: 32px; }
+  .showcase .showcase__act-text { display: none; }
+  .showcase .showcase__act-short { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 500 11px/1.15 var(--font-ui, Inter, sans-serif); letter-spacing: 0.01em; color: rgba(241, 242, 245, 0.86); }
+  .showcase .showcase__act.is-on .showcase__act-short { color: #fff; }
+  .showcase .showcase__rail { order: 3; }
+  .showcase .showcase__info { order: 4; }
+  .showcase.is-pov .showcase__actions { opacity: 0.7; }
+}
+@media (max-width: 1023px) {
+  .product-drawer.pv-mobile.pv-many-views .drawer__mode { width: 62px; min-height: 52px; flex-direction: column; justify-content: center; gap: 4px; padding: 6px 0 5px;
+    font-size: 9.5px; line-height: 1; letter-spacing: 0.02em; }
+  .product-drawer.pv-mobile.pv-many-views .drawer__mode::before { flex: 0 0 18px; width: 18px; height: 18px; }
+}

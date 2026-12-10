@@ -151,6 +151,9 @@ function init(root) {
     activate: ['Activate system', 'Watch it discharge', '<path d="M12 22c4 0 7-2.7 7-6.6 0-3.1-2-5.4-3.6-7.2-.5 1.6-1.5 2.8-2.7 3.1.4-3.2-1-6.3-3.7-8.3.2 3-1.3 5.2-3 7.2C4.8 11.6 5 13.4 5 15.4 5 19.3 8 22 12 22z"/>'],
     photos: ['View photos', 'Product photography', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M21 17l-5-5-9 7"/>']
   };
+  // Phase 151: the short labels of the phone's one-row button bar under the product
+  const ACT_SHORT = { full: 'Full screen', system: 'System', cutaway: 'T-ROTOR®', activate: 'Activate', photos: 'Photos' };
+  const PHONE = window.matchMedia('(max-width: 900px)');
   const viewCache = new Map();
   let actToken = 0;
   async function buildActions(it) {
@@ -162,12 +165,16 @@ function init(root) {
     if (!v.length) v = ['photos'];
     actions.innerHTML = v.map((k, n) => `<button type="button" class="showcase__act${k === 'activate' ? ' showcase__act--live' : ''}" data-view="${k}" style="--n:${n}">
         <span class="showcase__act-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ACT[k][2]}</svg></span>
-        <span class="showcase__act-text"><span class="showcase__act-label">${ACT[k][0]}</span><span class="showcase__act-sub">${ACT[k][1]}</span></span></button>`).join('');
+        <span class="showcase__act-text"><span class="showcase__act-label">${ACT[k][0]}</span><span class="showcase__act-sub">${ACT[k][1]}</span></span><span class="showcase__act-short" aria-hidden="true">${ACT_SHORT[k] || ACT[k][0]}</span></button>`).join('');
     actions.classList.remove('is-in'); void actions.offsetWidth; actions.classList.add('is-in');
   }
   actions.addEventListener('click', e => {
     const b = e.target.closest('.showcase__act'); if (!b) return;
     const it = items[cur];
+    if (PHONE.matches) {   // Phase 151: the product stays in view while its button acts (the header is ~64 px)
+      const r = stage.getBoundingClientRect();
+      if (r.top < 56 || r.bottom > window.innerHeight) window.scrollBy({ top: r.top - 64, behavior: 'smooth' });
+    }
     if (b.dataset.view === 'photos' || !window.DrawerViewer) return it.card.click();
     if (b.dataset.view === 'full') return goBig('full');   // owner: "Explore in 3D" is the way to go big — full screen
     live(b.dataset.view);
@@ -185,7 +192,7 @@ function init(root) {
   const fsBtn = document.createElement('button');
   fsBtn.type = 'button'; fsBtn.className = 'showcase__fs'; fsBtn.setAttribute('aria-label', 'View full screen');
   fsBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Full screen</span>';
-  const hint = document.createElement('div'); hint.className = 'showcase__livehint'; hint.textContent = 'Drag to rotate · pinch or ⌘ + scroll to zoom';
+  const hint = document.createElement('div'); hint.className = 'showcase__livehint'; hint.textContent = window.matchMedia('(pointer: coarse)').matches ? 'Drag to rotate · pinch to zoom' : 'Drag to rotate · pinch or ⌘ + scroll to zoom';
   const spin = document.createElement('div'); spin.className = 'showcase__spin'; spin.setAttribute('aria-hidden', 'true');
   // Phase 104: back to the whole system — stops the spray / discharge and the turning, returns to the opening view
   const resetBtn = document.createElement('button'); resetBtn.type = 'button'; resetBtn.className = 'showcase__reset'; resetBtn.setAttribute('aria-label', 'Reset view');
@@ -237,11 +244,14 @@ function init(root) {
     const ZOOM = matchMedia('(max-width: 900px)').matches ? 1.25 : 0.78;
     let W = rw * ZOOM, H = W * BD.ih / BD.iw;
     // the floor line sits just behind the product's foot; at most a sixth of the picture's top goes under the nav, never more
-    if (BD.foot != null && (BD.top == null || BD.lw !== rw)) { BD.top = Math.min(0, Math.max(-H / 4, BD.foot - (BD.hz + FWD) * H)); /* 108b: wall further back, products well forward on the floor */ BD.lw = rw; }   // set once per width: the room never moves between products
+    // Phase 151: on a phone the picture is short (H ~ 275 px), so its floor used to lift every product up under the nav; there the
+    // room may come DOWN (same picture, same size, whole) to meet the product's foot, so the product stands in the middle of the stage
+    const DOWN = matchMedia('(max-width: 900px)').matches ? 0.42 * H : 0;
+    if (BD.foot != null && (BD.top == null || BD.lw !== rw)) { BD.top = Math.min(DOWN, Math.max(-H / 4, BD.foot - (BD.hz + FWD) * H)); /* 108b: wall further back, products well forward on the floor */ BD.lw = rw; }   // set once per width: the room never moves between products
     const top = BD.top != null ? BD.top : 0;
     BD.W = W; BD.H = H;
     bd.style.setProperty('--bd-w', W + 'px'); bd.style.setProperty('--bd-h', H + 'px');
-    bd.style.setProperty('--bd-x', ((rw - W) / 2) + 'px'); bd.style.setProperty('--bd-y', top + 'px');
+    bd.style.setProperty('--bd-x', ((rw - W) / 2) + 'px'); bd.style.setProperty('--bd-y', top + 'px'); bd.style.setProperty('--bd-ytop', Math.max(0, top) + 'px');
     bd.style.setProperty('--bd-bottom', (top + H) + 'px');
     bd.style.setProperty('--bd-hz', (top + BD.hz * H) + 'px');   // Phase 110: where the wall meets the floor (the cove)
     // the product's foot belongs a little in front of the floor line

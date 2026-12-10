@@ -2652,7 +2652,7 @@ function frame() {
     else if (V.tiltLocked) { k.minPolarAngle = V.legacyCam.minPolarAngle; k.maxPolarAngle = V.legacyCam.maxPolarAngle; V.tiltLocked = false; }
     k.update();
   }
-  if (!POV.save) { const rB = V.models && V.models[V.url];          // Phase 82l: a panned view stays on the product (target within its central 70 %)
+  if (!POV.save && !(GS.wg && (GS.on || GS.camTo))) { const rB = V.models && V.models[V.url];          // Phase 82l: a panned view stays on the product (target within its central 70 %) - Phase 152b: not while the Wall Guard's camera frames the fire in front of it
     if (rB && rB.bbox && !rB.bbox.isEmpty()) { const ex = rB.bbox.getSize(_panV).multiplyScalar(-0.15), t = V.controls.target, t0 = _panT.copy(t);
       t.clamp(_panA.copy(rB.bbox.min).sub(ex), _panB.copy(rB.bbox.max).add(ex));
       if (!t.equals(t0)) V.camera.position.add(_panV.subVectors(t, t0)); } }
@@ -3179,7 +3179,8 @@ function updateRiteline(dt) {
 // out of every nozzle as the front reaches it -> the container floods and the fire dies. DrawerViewer.setGenset(on).
 const GS = { key: null, on: false, t: 0, sysOn: false, sys: 0, ctx: [], sysParts: [], tips: [], pipes: [], H: 1, L: 1, box: null, src: null,
   fireP: null, burst: null, fire: null, glow: null, flash: null, vflash: null, light: null, jet: null, cloud: null, cam0: null, camTo: null, camFrom: null, camK: 0,
-  ghost: null, ghost2: null, shellK: 0, conv: false, k: 0.11, waveT: 0, front: null };
+  ghost: null, ghost2: null, shellK: 0, conv: false, k: 0.11, waveT: 0, front: null,
+  wg: false, hand: null, handSpray: null, hoseExit: null, tail: null, tube: null, liftL: 0, lift: -1 };   // Phase 152b: the Wall Guards
 const GS_CTX = /^GS_(Shell|Floor|Engine|Alternator|Skid|Exhaust|Radiator|Cabinet|Misc|Tank)/, GS_SYS = /^GS_(Pipes|Fittings|Nozzles|Cylinders)/;
 function gsGhostMat() {
   return new THREE.ShaderMaterial({
@@ -3208,10 +3209,16 @@ function gsSetup() {
   if (GS.key === V.url) return GS.ctx.length > 0;
   gsDispose(); GS.key = V.url;
   GS.conv = /conveyor-lss/.test(V.url);   // Phase 146: the Conveyor LSS - a long sloping belt under a hood, not a room
+  // Phase 152b (owner: "die work flow van al die modele dieselfde" - Activate = "Gun lig en spuit"): the Wall Guards (50 L stand,
+  // 130 L wall unit) - board/stand/bracket = the context, valve = the cylinders, pipe + hose = the route; no detection line: a fire
+  // starts on the floor in front, the gun (GS_Nozzles_Hand, origin = its hose inlet) lifts out of its holder to GS_Hand_Spray,
+  // aimed at the fire, a live hose follows it out of the roller guide (GS_Hose_Exit) and it sprays T-ROTOR mist until the fire is out
+  GS.wg = /wallguard/.test(V.url);
   const g = r.group; g.updateMatrixWorld(true);
   const shell = []; let engine = null, cyl = null, firePos = null;
   g.traverse(o => {
     const n = o.name || '';
+    if (GS.wg) { if (n === 'GS_Nozzles_Hand') GS.hand = o; else if (n === 'GS_Hand_Spray') GS.handSpray = o; else if (n === 'GS_Hose_Exit') GS.hoseExit = o; else if (o.isMesh && /^GS_Pipes_Tail/.test(n)) GS.tail = GS.tail || o; }
     if (o.isMesh && GS_CTX.test(n) || o.isMesh && o.parent && GS_CTX.test(o.parent.name || '')) { GS.ctx.push(o); if (/GS_Shell/.test(n + (o.parent && o.parent.name))) shell.push(o); if (/GS_Engine/.test(n + (o.parent && o.parent.name))) engine = engine || o; }
     else if (o.isMesh && (GS_SYS.test(n) || o.parent && GS_SYS.test(o.parent.name || ''))) { GS.sysParts.push(o); if (/GS_Pipes/.test(n + (o.parent && o.parent.name))) GS.pipes.push(o); if (/GS_Cylinders/.test(n + (o.parent && o.parent.name))) cyl = cyl || o; }
     if (/^GS_Fire/.test(n)) firePos = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);   // Phase 146: the model says where the fire starts
@@ -3227,12 +3234,16 @@ function gsSetup() {
   });
   if (!GS.ctx.length || !GS.pipes.length) { GS.ctx = []; GS.sysParts = []; GS.tips = []; GS.pipes = []; GS.key = null; return false; }   // not the genset
   GS.box = new THREE.Box3(); shell.forEach(o => GS.box.expandByObject(o));
+  if (GS.wg && r.unitBox) GS.box.copy(r.unitBox);   // Phase 152b: the unit itself, never the wall it hangs on
   if (GS.box.isEmpty()) GS.box.setFromObject(g);
+  if (GS.wg && !(GS.hand && GS.handSpray && GS.hoseExit && GS.tips.length)) GS.wg = false;   // an older export without the gun rig
   const sz = GS.box.getSize(new THREE.Vector3()), c = GS.box.getCenter(new THREE.Vector3()); GS.H = sz.y; GS.L = Math.max(sz.x, sz.z);
   GS.shortAx = sz.x < sz.z ? 'x' : 'z';
   const H = GS.H;
   // the valves: the top of the cylinder bank
   const cb = cyl ? new THREE.Box3().setFromObject(cyl) : GS.box; GS.src = cb.getCenter(new THREE.Vector3()); GS.src.y = cb.max.y;
+  if (GS.wg) { const vb = new THREE.Box3(); GS.sysParts.forEach(o => { if (/GS_Cylinders/.test(o.name + (o.parent && o.parent.name))) vb.expandByObject(o); });   // the whole valve, not its first part
+    if (!vb.isEmpty()) { vb.getCenter(GS.src); GS.src.y = vb.max.y; } }
   // the fire: on the engine's flank that faces the open side of the container, two-thirds up (Phase 137: under the roof, in view)
   const engMeshes = GS.ctx.filter(o => /GS_Engine/.test(o.name + (o.parent && o.parent.name))), ray = new THREE.Raycaster(); let best = null;
   const eb = engMeshes.length ? engMeshes.reduce((bx, o) => bx.expandByObject(o), new THREE.Box3()) : GS.box;   // every part of a multi-material engine / transformer
@@ -3261,6 +3272,8 @@ function gsSetup() {
         tri.closestPointToPoint(GS.fireP, q); const d = q.distanceToSquared(GS.fireP); if (d < bd) { bd = d; GS.burst.copy(q); } } } }
   // the pipes get the agent-front shader
   for (const o of GS.pipes) { const ms = Array.isArray(o.material) ? o.material : [o.material]; const nm = ms.map(gsPipeMat); o.userData.gsMat0 = o.material; o.material = Array.isArray(o.material) ? nm : nm[0]; }
+  // Phase 152b: the cutaway's fade records follow the swapped material (the Wall Guards have a cutaway as well)
+  for (const rc of [...(r.allRig || []), ...(r.truckMeshes || [])]) if (rc.mesh && rc.mesh.userData.gsMat0 && rc.mat === rc.mesh.userData.gsMat0) { rc.gsMat0 = rc.mat; rc.mat = rc.mesh.material; }
   // the ghost overlays for the context (shown in the System view)
   GS.ghost = gsGhostMat(); GS.ghost2 = GS.conv ? gsGhostMat() : null;   // Phase 146: the conveyor's hood has its own ghost - it clears during the activation
   for (const o of GS.ctx) { const sh = GS.conv && /GS_Shell/.test(o.name + (o.parent && o.parent.name)); o.userData.gsShell = sh;
@@ -3276,6 +3289,7 @@ function gsSetup() {
     const fk = GS.fk = GS.conv ? 2.2 : 1, w = (k ? 0.2 : 0.26) * H * fk, hh = (k ? 0.24 : 0.3) * H * fk, geo = new THREE.PlaneGeometry(w, hh);   // Phase 146: a belt fire reads bigger at the head pulley geo.translate(0, hh / 2 - 0.02 * H, 0);
     const mesh = new THREE.Mesh(geo, m); mesh.position.x = (k ? 0.03 : -0.02) * H; mesh.renderOrder = 9; GS.fire.add(mesh); return mesh;
   });
+  GS.fireH = 0.3 * H * (GS.fk || 1);   // Phase 152b: the card is centred - a floor fire stands on its foot
   const glowTex = radialTex([[0, 'rgba(255,200,120,1)'], [0.3, 'rgba(255,110,30,0.6)'], [1, 'rgba(255,60,0,0)']]);
   GS.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, opacity: 0 }));
   GS.glow.position.copy(GS.fireP); GS.glow.renderOrder = 8; V.scene.add(GS.glow);
@@ -3292,11 +3306,16 @@ function gsSetup() {
   // Phase 145 (owner: "transform spray moet meer groot en verder cone spray doen"): a wider, longer cone that reaches the tank
   GS.openAir = /transformer/.test(V.url);   // Phase 142: outdoors - no room to fill, the mist hangs round the transformer
   // Phase 146: the conveyor - 16 nozzles a hand-span above the belt along a 20 m hood: short, wide, dense cones; small haze puffs
-  GS.mist = gsBuildMist(GS.tips, GS.L, GS.openAir ? { life: 0.42, reach: 0.62, spread: 30, size: 0.034, per: 2400, opacity: 0.85 }
+  // Phase 152b: the Wall Guard's gun throws one long T-ROTOR cone from the spray pose to the fire on the floor (~1.3 m)
+  GS.wgSpan = GS.wg ? Math.max(0.3 * GS.k, GS.handSpray.getWorldPosition(new THREE.Vector3()).distanceTo(GS.fireP)) : 0;
+  GS.mist = GS.wg ? gsBuildMist(GS.tips, GS.wgSpan, { life: 0.55, reach: 1.12, spread: 16, size: 0.02, per: 3200, opacity: 0.8 })
+    : gsBuildMist(GS.tips, GS.L, GS.openAir ? { life: 0.42, reach: 0.62, spread: 30, size: 0.034, per: 2400, opacity: 0.85 }
     : GS.conv ? { life: 0.3, reach: 0.04, spread: 30, size: 0.0042, per: 1000, opacity: 0.8 } : {});
-  GS.cloud = rlSteam(COARSE ? 700 : 1600, GS.conv ? (GS.k || 0.11) * 0.55 : H * 0.34, 0.16, true);
+  GS.cloud = rlSteam(COARSE ? 700 : 1600, GS.conv ? (GS.k || 0.11) * 0.55 : H * (GS.wg ? 0.2 : 0.34), 0.16, true);
   GS.mistBox = GS.box.clone(); GS.mistBox.expandByVector(sz.clone().multiplyScalar(-0.02)); GS.mistBox.max.y = GS.box.max.y - 0.05 * H; GS.mistBox.min.y = GS.box.min.y + 0.06 * H;
   if (GS.openAir) { GS.mistBox.expandByVector(new THREE.Vector3(0.35 * GS.L, 0, 0.35 * GS.L)); GS.mistBox.max.y = GS.box.max.y + 0.1 * H; }   // nothing outdoors stops the cone
+  if (GS.wg) { const k = GS.k || 1; GS.mistBox = GS.box.clone().union(new THREE.Box3().setFromCenterAndSize(GS.fireP, new THREE.Vector3(1.8 * k, 0.01, 1.8 * k)));   // the unit + the floor round the fire
+    GS.mistBox.max.y = GS.box.max.y + 0.3 * k; GS.mistBox.min.y = GS.box.min.y - 0.6 * k; }
   // Phase 137 (owner: "it must not spray through the container walls"): the partition walls along the length - every particle
   // keeps to the room it was born in (its own bounds along the length), the container walls bound the rest
   GS.la = ax === 'x' ? 2 : 0; const laK = GS.la === 0 ? 'x' : 'z';
@@ -3354,7 +3373,7 @@ function gsSetup() {
     // a standard material that picks up the studio's reflections, alpha from the wet map's G), sheet 1 = thin foam only where the
     // spray comes down hardest (R)
     const place = (sh, dy) => { sh.scale.set(b.max.x - b.min.x, 1, b.max.z - b.min.z); sh.position.set((b.min.x + b.max.x) / 2, GS.floorY + dy * H, (b.min.z + b.max.z) / 2);
-      sh.renderOrder = 7; sh.visible = false; sh.raycast = () => {}; V.scene.add(sh); GS.foam.sheets.push(sh); };
+      sh.renderOrder = 7; sh.visible = false; sh.raycast = () => {}; sh.userData.dy = dy; V.scene.add(sh); GS.foam.sheets.push(sh); };
     { const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
       const m = new THREE.MeshStandardMaterial({ color: 0x07090c, roughness: 0.05, metalness: 0.0, envMapIntensity: 1.7, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
       m.userData.u = { uMap: { value: tex }, uMin: { value: b.min.clone() }, uU: { value: uU }, uV: { value: uV }, uLU: { value: lu }, uLV: { value: lv } };
@@ -3374,7 +3393,74 @@ function gsSetup() {
   GS.engBox = eb.clone().expandByVector(eb.getSize(new THREE.Vector3()).multiplyScalar(0.12)).intersect(GS.mistBox);
   GS.speed = GS.L / (GS.openAir ? 0.45 : GS.conv ? 1.3 : 0.9);   // the agent front reaches the far nozzles sooner (the transformer: almost at once)
   for (const tp of GS.tips) tp.t0 = tp.p.distanceTo(GS.src) / GS.speed;
+  if (GS.wg) gsWgRig();
   return true;
+}
+// Phase 152b: the Wall Guard's gun rig, in the hose reel's own space (the System node: metres, y up)
+function gsWgRig() {
+  const h = GS.hand, sys = h.parent, sp = GS.handSpray; sys.updateMatrixWorld(true);
+  GS.handP0 = h.position.clone(); GS.handQ0 = h.quaternion.clone();
+  // the nozzle tip in the gun's own frame: GS_NZ_01 sits on it in the export's spray pose
+  const nz = GS.tips[0], tipS = sys.worldToLocal(nz.p.clone());
+  GS.tipL = tipS.sub(sp.position).applyQuaternion(sp.quaternion.clone().invert());
+  GS.handAxis = new THREE.Vector3(...(h.userData.axis || [1, 0, 0])).normalize();   // the hose enters the gun along this (gun frame)
+  GS.exitDir = new THREE.Vector3(...(GS.hoseExit.userData.dir || [1, 0, 0])).normalize();   // and leaves the roller guide along this (reel frame)
+  GS.hoseR = 0.011;
+  if (GS.tail) { const tg = GS.tail.geometry; if (!tg.boundingBox) tg.computeBoundingBox(); const s = tg.boundingBox.getSize(new THREE.Vector3()).toArray().sort((a, b) => a - b);
+    GS.hoseR = Math.max(0.006, Math.min(0.02, (s[0] + s[1]) / 4)); }
+  GS.liftL = 0; GS.lift = -1;
+  // a few hundred points of the unit (not the wall, not the gun) - the activation camera frames these
+  GS.wgPts = []; const v = new THREE.Vector3();
+  sys.traverse(o => { if (!o.isMesh || o === GS.tail || !o.geometry || !o.geometry.attributes.position || o.userData.gsGhost === undefined && /ghost/i.test(o.name)) return;
+    let a = o; while (a && a !== sys) { if (a === h) return; a = a.parent; }
+    const P = o.geometry.attributes.position, step = Math.max(1, Math.floor(P.count / 120));
+    for (let i = 0; i < P.count; i += step) GS.wgPts.push(v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld).clone()); });
+  gsWgPlace();
+}
+// the floor the visitor sees (the drawer: the wall's foot; the showcase: under the unit) - the fire stands on it and the gun aims at it
+function gsWgPlace() {
+  const k = GS.k || 1, sys = GS.hand.parent; sys.updateMatrixWorld(true);
+  const fy = V.stageState && Number.isFinite(V.stageState.floorY) ? V.stageState.floorY : GS.box.min.y;
+  GS.floorY = fy; GS.groundY = fy; GS.fireP.y = fy;
+  GS.fire.position.copy(GS.fireP).add(new THREE.Vector3(0, 0.42 * GS.fireH, 0));
+  GS.glow.position.copy(GS.fireP).add(new THREE.Vector3(0, 0.3 * GS.fireH, 0));
+  GS.light.position.copy(GS.fireP).add(new THREE.Vector3(0, 0.7 * GS.fireH, 0));
+  GS.mistBox.min.y = fy - 0.002 * k;
+  if (GS.foam) for (const sh of GS.foam.sheets) sh.position.y = fy + (sh.userData.dy || 0) * GS.H;
+  GS.engBox = new THREE.Box3(new THREE.Vector3(GS.fireP.x - 0.45 * k, fy, GS.fireP.z - 0.45 * k), new THREE.Vector3(GS.fireP.x + 0.45 * k, fy + 0.55 * k, GS.fireP.z + 0.45 * k));
+  // the spray pose (reel frame): the export's, never lower than hip height; the barrel turned onto the fire
+  const fl = sys.worldToLocal(new THREE.Vector3(0, fy, 0)).y, P1 = GS.handSpray.position.clone(); P1.y = Math.max(P1.y, fl + 0.62);
+  const tgt = sys.worldToLocal(GS.fireP.clone()).add(new THREE.Vector3(0, 0.12, 0)), len = GS.tipL.length();
+  const b0 = GS.tipL.clone().normalize().applyQuaternion(GS.handQ0);
+  let aim = tgt.clone().sub(P1).normalize();
+  for (let i = 0; i < 3; i++) aim = tgt.clone().sub(P1.clone().addScaledVector(aim, len)).normalize();
+  GS.handP1 = P1; GS.handQ1 = new THREE.Quaternion().setFromUnitVectors(b0, aim).multiply(GS.handQ0);
+  // the nozzle in the spray pose -> the cone and its rays onto the floor
+  const tp = GS.tips[0]; tp.p.copy(sys.localToWorld(P1.clone().addScaledVector(aim, len))); tp.d.copy(aim.clone().transformDirection(sys.matrixWorld));
+  const d = tp.d, side = new THREE.Vector3(-d.y, d.x, 0); if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize();
+  const up = new THREE.Vector3().crossVectors(d, side), SPR = Math.tan(THREE.MathUtils.degToRad(16)) * 0.7; tp.rays = [];
+  for (let j = 0; j < 9; j++) { const a = j / 8 * Math.PI * 2, r = j === 8 ? 0 : SPR;
+    const rd = d.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize(), t = rd.y < -1e-4 ? (fy - tp.p.y) / rd.y : 0;
+    tp.rays.push({ dir: rd, d: t > 0 ? t : 1e9, n: t > 0 ? new THREE.Vector3(0, 1, 0) : null }); }
+  [tp.lo, tp.hi] = GS.room(tp.p.getComponent(GS.la)); tp.t0 = 0.25;   // the hose is charged: it sprays as the trigger is squeezed
+  GS.openAt = null;
+}
+// the gun out of its holder (on: 2.2 s - 3.7 s) and back (off: ~1 s); the live hose follows it out of the roller guide
+function gsWgHand(dt, on, t) {
+  GS.liftL = on ? Math.min(1, Math.max(0, (t - 2.2) / 1.5)) : Math.max(0, GS.liftL - dt / 1.1);
+  const u = rlEase(GS.liftL); if (u === GS.lift) return; GS.lift = u;
+  const h = GS.hand; h.position.lerpVectors(GS.handP0, GS.handP1, u); h.position.y += Math.sin(Math.PI * u) * 0.07;   // up out of the holder, then down to the aim
+  h.quaternion.slerpQuaternions(GS.handQ0, GS.handQ1, u); h.updateMatrixWorld(true);
+  if (GS.tail) GS.tail.visible = u < 0.002;
+  if (V.renderer.shadowMap) V.renderer.shadowMap.needsUpdate = true;
+  if (u < 0.002) { if (GS.tube) GS.tube.visible = false; return; }
+  const A = GS.hoseExit.position, B = h.position, dB = GS.handAxis.clone().applyQuaternion(h.quaternion), L = A.distanceTo(B), a = 0.42 * L, sag = 0.3 * L * u;
+  const c1 = A.clone().addScaledVector(GS.exitDir, a), c2 = B.clone().addScaledVector(dB, -a); c1.y -= sag; c2.y -= sag * 0.6;
+  const geo = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(A.clone(), c1, c2, B.clone()), 48, GS.hoseR, 10, false);
+  if (!GS.tube) { GS.tube = new THREE.Mesh(geo, GS.tail ? GS.tail.material : new THREE.MeshStandardMaterial({ color: 0xb01818, roughness: 0.55 }));
+    GS.tube.castShadow = true; GS.tube.raycast = () => {}; h.parent.add(GS.tube); }
+  else { GS.tube.geometry.dispose(); GS.tube.geometry = geo; }
+  GS.tube.visible = true;
 }
 function gsBuildMist(tips, span, o = {}) {
   const nz = tips.length, per = Math.round((o.per || 1300) * (COARSE ? 0.36 : 1)), count = per * nz;   // Phase 143 (owner: "faster and more spray")   // the container is a quarter of the VSS truck: finer droplets, more of them
@@ -3411,12 +3497,12 @@ function gsBuildMist(tips, span, o = {}) {
   const pts = new THREE.Points(geom, mat); pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 8; V.scene.add(pts);
   return { pts, geom, positions, vel, life, max, age, count, nz, spawn, grav: 0.16 * span, reach: REACH, hitD, hitN, org, splashed };
 }
-function gsStepMist(M, dt, openAt, t, b) {
+function gsStepMist(M, dt, openAt, t, b, shutAt = Infinity) {
   const { positions, vel, life, max, age, count, nz, spawn, grav } = M; let alive = 0; const la = GS.la;
   for (let i = 0; i < count; i++) {
     const k = i % nz;
     if (t < openAt[k]) { positions[i * 3 + 1] = -1e4; life[i] = 99; continue; }
-    if (life[i] >= max[i]) { spawn(i, life[i] > 50); age[i] = 0; }   // a nozzle that just opened starts staggered, so its cone appears at once
+    if (life[i] >= max[i]) { if (t > shutAt) { positions[i * 3 + 1] = -1e4; continue; } spawn(i, life[i] > 50); age[i] = 0; }   // a nozzle that just opened starts staggered, so its cone appears at once
     life[i] += dt; alive++;
     if (!M.splashed[i]) {   // the droplet reaches the surface in front of it: it splashes off (reflected, slowed, spread) and dies soon
       const dx = positions[i * 3] - M.org[i * 3], dy = positions[i * 3 + 1] - M.org[i * 3 + 1], dz = positions[i * 3 + 2] - M.org[i * 3 + 2];
@@ -3460,10 +3546,15 @@ function gsFoamStep(dt, rooms, on) {
   let any = 0;
   for (let i = 0; i < a.length; i++) { a[i] *= dry; f[i] = Math.min(1, f[i] * pop + grow * Math.min(1, a[i] * 1.6)); const w = Math.min(255, a[i] * 255) | 0, fo = Math.min(255, f[i] * 255) | 0; F.data[i * 4] = fo; F.data[i * 4 + 1] = w; any |= w | fo; }
   F.tex.needsUpdate = true;
-  for (const sh of F.sheets) { sh.visible = !!any; if (sh.material.uniforms) { sh.material.uniforms.uAmt.value = 1; sh.material.uniforms.uTime.value = GS.t; } }
+  for (const sh of F.sheets) { sh.visible = !!any && !(GS.wg && sh !== F.sheets[0]); if (sh.material.uniforms) { sh.material.uniforms.uAmt.value = 1; sh.material.uniforms.uTime.value = GS.t; } }
 }
 function gsDispose() {
   if (GS.minD0 != null && V) { V.controls.minDistance = GS.minD0; GS.minD0 = null; }
+  // Phase 152b: the gun back in its holder, the hose stub back, the live hose gone, the fade records on their own materials
+  if (GS.hand && GS.handP0) { GS.hand.position.copy(GS.handP0); GS.hand.quaternion.copy(GS.handQ0); GS.hand.updateMatrixWorld(true); }
+  if (GS.tail) GS.tail.visible = true;
+  if (GS.tube) { if (GS.tube.parent) GS.tube.parent.remove(GS.tube); GS.tube.geometry.dispose(); }
+  { const r0 = V && V.models && GS.key && V.models[GS.key]; if (r0) for (const rc of [...(r0.allRig || []), ...(r0.truckMeshes || [])]) if (rc.gsMat0) { rc.mat = rc.gsMat0; delete rc.gsMat0; } }
   for (const o of GS.pipes) if (o.userData.gsMat0) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => m.dispose()); o.material = o.userData.gsMat0; delete o.userData.gsMat0; }
   for (const o of GS.ctx) { if (o.userData.gsGhost) { o.remove(o.userData.gsGhost); delete o.userData.gsGhost; }
     if (o.userData.gsM) { o.userData.gsM.forEach(s => { s.m.transparent = s.tr; s.m.opacity = s.op; s.m.depthWrite = s.dw; s.m.visible = true; s.m.needsUpdate = true; }); delete o.userData.gsM; }
@@ -3477,10 +3568,40 @@ function gsDispose() {
   if (GS.ghost2) GS.ghost2.dispose();
   if (GS.foam) { for (const sh of GS.foam.sheets) { V.scene.remove(sh); sh.geometry.dispose(); sh.material.dispose(); } GS.foam.tex.dispose(); GS.foam = null; }
   Object.assign(GS, { key: null, on: false, t: 0, sysOn: false, sys: 0, ctx: [], sysParts: [], tips: [], pipes: [], box: null, src: null, fireP: null, burst: null,
-    fire: null, glow: null, flash: null, vflash: null, light: null, mist: null, cloud: null, cam0: null, camTo: null, camFrom: null, camK: 0, ghost: null, ghost2: null, shellK: 0, waveT: 0, cast: false, openAt: null });
+    fire: null, glow: null, flash: null, vflash: null, light: null, mist: null, cloud: null, cam0: null, camTo: null, camFrom: null, camK: 0, ghost: null, ghost2: null, shellK: 0, waveT: 0, cast: false, openAt: null,
+    wg: false, hand: null, handSpray: null, hoseExit: null, tail: null, tube: null, liftL: 0, lift: -1, handP0: null, handQ0: null });
 }
 // the activation's camera: the open side of the container, a little above, the whole length in frame
 function gsCamTarget() {
+  if (GS.wg) {   // Phase 152b: from the side the visitor already looks from - the unit, the gun's arc and the fire on the floor in one frame
+    const k = GS.k || 1, fov = THREE.MathUtils.degToRad(V.camera.fov), bc = GS.box.getCenter(new THREE.Vector3());
+    const fw = new THREE.Vector3(GS.fireP.x - bc.x, 0, GS.fireP.z - bc.z).normalize(), sd = new THREE.Vector3(-fw.z, 0, fw.x);
+    if (sd.dot(new THREE.Vector3().subVectors(V.camera.position, bc)) < 0) sd.negate();
+    const c = bc.clone().lerp(GS.fireP, 0.6); c.y = GS.floorY + 0.4 * GS.H;
+    const span = bc.distanceTo(new THREE.Vector3(GS.fireP.x, bc.y, GS.fireP.z)) + 0.6 * k + 0.35 * GS.L;
+    const d = Math.max(span * 0.56 / Math.tan(fov / 2) / Math.max(0.6, Math.min(1.6, V.camera.aspect)), (GS.H * 0.68) / Math.tan(fov / 2));
+    const dir = sd.clone().multiplyScalar(0.9).addScaledVector(fw, 0.42).normalize();
+    // fit on screen: the unit, the gun in its spray pose and the fire, centred in the canvas and filling ~half its width
+    const cam = V.camera.clone(), pts = GS.wgPts.map(v => v.clone());   // the unit's real silhouette (sampled vertices), not its box corners
+    pts.push(GS.fireP.clone(), GS.fireP.clone().add(new THREE.Vector3(0, GS.fireH, 0)), GS.tips[0].p.clone(), GS.fireP.clone().addScaledVector(fw, 0.3 * k));   // (+ where the spray runs past the fire)
+    // the free part of the stage (the showcase: between the info and the step buttons, above the caption and the Next pill)
+    const cv = V.renderer.domElement, cr = cv.getBoundingClientRect(), st = cv.closest('.showcase__stage');
+    let zx0 = -0.8, zx1 = 0.8, zy0 = -0.62, zy1 = 0.72;
+    if (st && cr.width > 0 && cr.height > 0) { const sr = st.getBoundingClientRect(), X = x => (x - cr.left) / cr.width * 2 - 1, Y = y => 1 - (y - cr.top) / cr.height * 2;
+      const ph = sr.width < 600, mx = ph ? 0.08 : 0.05;   // (a phone: the caption sits at the top of the stage)
+      zx0 = X(sr.left + mx * sr.width); zx1 = X(sr.right - mx * sr.width); zy1 = Y(Math.max(sr.top, cr.top) + (ph ? 0.17 : 0.05) * sr.height); zy0 = Y(sr.bottom - (ph ? 0.31 : 0.26) * sr.height); }
+    let p = c.clone().addScaledVector(dir, d).add(new THREE.Vector3(0, d * 0.26, 0)), t = c.clone();
+    for (let it = 0; it < 6; it++) {
+      cam.position.copy(p); cam.lookAt(t); cam.updateMatrixWorld(true); let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+      for (const q of pts) { const v = q.clone().project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      const f = t.clone().sub(p), dist = f.length(); f.normalize(); const rt = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize(), upv = new THREE.Vector3().crossVectors(rt, f);
+      const hh = Math.tan(fov / 2) * dist, sh = rt.multiplyScalar(((x0 + x1) - (zx0 + zx1)) / 2 * hh * cam.aspect).add(upv.multiplyScalar(((y0 + y1) - (zy0 + zy1)) / 2 * hh));
+      t.add(sh); p.add(sh);
+      const sc = Math.max((x1 - x0) / (zx1 - zx0), (y1 - y0) / (zy1 - zy0)); p = t.clone().add(p.clone().sub(t).multiplyScalar(sc));
+    }
+    GS.camFrom = { p: V.camera.position.clone(), t: V.controls.target.clone() };
+    GS.camTo = { p, t }; GS.camK = 0; return;
+  }
   if (GS.conv) {   // Phase 146: the head end - the fire on the belt at the head pulley and the first spray frames, from the visitor's side
     const s = GS.k || 0.11, bc = GS.box.getCenter(new THREE.Vector3()), c = GS.fireP.clone().lerp(bc, 0.2);
     const front = new THREE.Vector3(0, 0, Math.sign(V.camera.position.z - c.z) || 1), along = new THREE.Vector3(Math.sign(GS.fireP.x - bc.x) || 1, 0, 0), d = 10.5 * s;
@@ -3544,33 +3665,34 @@ function updateGenset(dt) {
     if (o.material && !Array.isArray(o.material)) o.material.visible = solid > 0.002; else if (Array.isArray(o.material)) o.material.forEach(m => { m.visible = solid > 0.002; });
   }
   // the agent front through the pipework
-  let R = -1, amt = 0, fill = 0;
-  if (on && t > 3.6) { R = (t - 3.6) * GS.speed; amt = 1 - rlEase((t - 3.6 - 1.6) / 1.2) * 0.7; fill = Math.min(1, (t - 3.6) / 0.4); }
+  let R = -1, amt = 0, fill = 0; const tO = GS.wg ? 3.9 : 3.6;   // Phase 152b: the Wall Guard opens when the gun is aimed
+  if (on && t > tO) { R = (t - tO) * GS.speed; amt = 1 - rlEase((t - tO - 1.6) / 1.2) * 0.7; fill = Math.min(1, (t - tO) / 0.4); }
   else if (!on && k0 > 0.5) { GS.waveT = (GS.waveT + dt) % 3.2; R = GS.waveT * GS.speed * 0.55; amt = 0.7 * k0; fill = 0; }   // System view: a slow pulse keeps showing the route
   for (const o of GS.pipes) { const ms = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of ms) { const u = m.userData.gsU; if (!u) continue; u.uGsSrc.value.copy(GS.src); u.uGsR.value = R; u.uGsW.value = 0.05 * GS.L; u.uGsAmt.value = amt; u.uGsFill.value = fill; } }
   // the fire: from 1.2 s, full by 2.8 s; knocked down by the mist from ~5.3 s, out by ~7 s
-  const fire = on ? rlEase((t - 1.2) / 1.6) * (1 - rlEase((t - 5.3) / 1.7)) : 0, flick = 0.82 + 0.18 * Math.sin(t * 19) * Math.sin(t * 6.1);
+  const fire = on ? (GS.wg ? rlEase((t - 0.8) / 1.4) * (1 - rlEase((t - 5.0) / 1.8)) : rlEase((t - 1.2) / 1.6) * (1 - rlEase((t - 5.3) / 1.7))) : 0, flick = 0.82 + 0.18 * Math.sin(t * 19) * Math.sin(t * 6.1);
   GS.fire.visible = fire > 0.01;
   GS.fire.quaternion.setFromAxisAngle(_rlY, Math.atan2(V.camera.position.x - GS.fireP.x, V.camera.position.z - GS.fireP.z));
   for (const m of GS.fire.userData.cards) { m.material.uniforms.uTime.value = t; m.material.uniforms.uAmt.value = fire * (0.75 + 0.25 * flick); }
   GS.glow.material.opacity = fire * (GS.conv ? 0.7 : 0.45) * flick; GS.glow.scale.setScalar(H * (0.35 + 0.2 * fire) * (GS.fk || 1));
   GS.light.intensity = fire * (GS.conv ? 2.2 : 4) * flick;
   // the burst (3.4 s) and the valves opening (3.6 s)
-  const fl = on ? Math.max(0, 1 - Math.abs(t - 3.45) / 0.22) : 0; GS.flash.material.opacity = fl; GS.flash.scale.setScalar(H * (0.1 + 0.4 * fl));
-  const vf = on ? Math.max(0, 1 - Math.abs(t - 3.7) / 0.3) : 0; GS.vflash.material.opacity = vf * 0.8; GS.vflash.scale.setScalar(H * (0.08 + 0.25 * vf));
+  const fl = on && !GS.wg ? Math.max(0, 1 - Math.abs(t - 3.45) / 0.22) : 0;   // (the Wall Guard has no detection line) GS.flash.material.opacity = fl; GS.flash.scale.setScalar(H * (0.1 + 0.4 * fl));
+  const vf = on ? Math.max(0, 1 - Math.abs(t - (GS.wg ? 3.95 : 3.7)) / 0.3) : 0; GS.vflash.material.opacity = vf * 0.8; GS.vflash.scale.setScalar(H * (0.08 + 0.25 * vf));
   // the mist: a jet out of each nozzle once the front reaches it, and the cloud that fills the container
+  if (GS.wg) gsWgHand(dt, on, t);
   const M = GS.mist, Cl = GS.cloud, sc = V.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(V.camera.fov) / 2));
   M.pts.material.uniforms.uScale.value = sc; Cl.mat.uniforms.uScale.value = sc; Cl.mat.uniforms.uTime.value = t;
   if (!on) { M.life.fill(99); M.pts.visible = false; Cl.life.fill(99); Cl.pts.visible = false; if (GS.foam && GS.foam.sheets[0].visible) gsFoamStep(dt, [], false); return; }
   // the VSS spray cone out of every nozzle, each from the moment the agent front reaches it
-  if (!GS.openAt) GS.openAt = GS.tips.map(tp => 3.6 + tp.t0);
-  gsStepMist(M, dt, GS.openAt, t, GS.mistBox);
+  if (!GS.openAt) GS.openAt = GS.tips.map(tp => tO + tp.t0);
+  gsStepMist(M, dt, GS.openAt, t, GS.mistBox, GS.wg ? 7.6 : Infinity);   // Phase 152b: the hand gun lets go once the fire is out
   // the rooms fill (owner: "the container must fill with mist"): puffs born all through each room that has an open nozzle,
   // floor to roof, drifting slowly - the haze thickens over ~10 s until the room is white
   const rooms = []; for (let k = 0; k < GS.tips.length; k++) if (t > GS.openAt[k]) { const tp = GS.tips[k]; if (!rooms.some(r => Math.abs(r[0] - tp.lo) < 1e-4)) rooms.push([tp.lo, tp.hi]); }
-  if (rooms.length) {
-    const fr = Cl.n / (GS.openAir ? 3 : GS.conv ? 4 : 11);   // Phase 145 (owner: "sodra dit spuit moet dit vinniger vol spray word"): the transformer fills in ~3 s
+  if (rooms.length && !(GS.wg && t > 7.6)) {
+    const fr = Cl.n / (GS.openAir ? 3 : GS.conv ? 4 : GS.wg ? 9 : 11);   // Phase 145 (owner: "sodra dit spuit moet dit vinniger vol spray word"): the transformer fills in ~3 s
     Cl.acc += fr * dt; const n = Math.floor(Cl.acc); Cl.acc -= n; const b = GS.mistBox, la = GS.la;
     rlEmit(Cl, n, i => {
       const rm = rooms[(Math.random() * rooms.length) | 0];
@@ -3580,8 +3702,8 @@ function updateGenset(dt) {
         Cl.vel[i * 3] = (Math.random() - 0.5) * 0.25 * s; Cl.vel[i * 3 + 1] = 0.02 * s; Cl.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.25 * s;
         Cl.rlo[i] = rm[0]; Cl.rhi[i] = rm[1]; Cl.life[i] = 0; Cl.max[i] = 6 + Math.random() * 3; return;
       }
-      const bb = GS.openAir ? GS.engBox : b;
-      for (let q = 0; q < 3; q++) Cl.pos[i * 3 + q] = q === la && !GS.openAir ? rm[0] + Math.random() * (rm[1] - rm[0]) : bb.min.getComponent(q) + Math.random() * (bb.max.getComponent(q) - bb.min.getComponent(q));
+      const bb = GS.openAir || GS.wg ? GS.engBox : b;   // (the Wall Guard: a haze over the fire as the mist knocks it down)
+      for (let q = 0; q < 3; q++) Cl.pos[i * 3 + q] = q === la && !GS.openAir && !GS.wg ? rm[0] + Math.random() * (rm[1] - rm[0]) : bb.min.getComponent(q) + Math.random() * (bb.max.getComponent(q) - bb.min.getComponent(q));
       Cl.pos[i * 3 + 1] = bb.min.y + Math.pow(Math.random(), 0.8) * (bb.max.y - bb.min.y);
       Cl.vel[i * 3] = (Math.random() - 0.5) * 0.12 * H; Cl.vel[i * 3 + 1] = -0.03 * H; Cl.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.12 * H;
       Cl.rlo[i] = rm[0]; Cl.rhi[i] = rm[1]; Cl.life[i] = 0; Cl.max[i] = 10 + Math.random() * 4;
@@ -3589,7 +3711,7 @@ function updateGenset(dt) {
   }
   gsStepSteam(Cl, dt, GS.mistBox, H, -0.02, 0.8);
   gsFoamStep(dt, rooms, true);
-  Cl.mat.uniforms.uOpacity.value = (GS.openAir ? 0.2 : GS.conv ? 0.24 : 0.36) * rlEase((t - (GS.openAir ? 3.7 : GS.conv ? 3.8 : 4.2)) / (GS.openAir ? 2.5 : GS.conv ? 3 : 10));   // builds over ~10 s to a full room (outdoors: a denser cloud within ~2.5 s of the first jets)
+  Cl.mat.uniforms.uOpacity.value = GS.wg ? 0.07 * rlEase((t - 4.4) / 1.5) * (1 - rlEase((t - 7.2) / 2.2)) : (GS.openAir ? 0.2 : GS.conv ? 0.24 : 0.36) * rlEase((t - (GS.openAir ? 3.7 : GS.conv ? 3.8 : 4.2)) / (GS.openAir ? 2.5 : GS.conv ? 3 : 10));   // builds over ~10 s to a full room (outdoors: a denser cloud within ~2.5 s of the first jets)
 }
 function renderFrame(withAO = true) {
   const ps = V.aoTargets && V.pr.postSettings();
@@ -4461,6 +4583,7 @@ varying vec3 vRoomP; uniform vec3 uGlow; uniform float uR, uH, uRin, uHalfArc; u
     if (GS.mist) { GS.mist.life.fill(99); GS.mist.pts.visible = false; }
     if (GS.cloud) { GS.cloud.life.fill(99); GS.cloud.acc = 0; GS.cloud.pts.visible = false; }
     if (GS.foam && on) { GS.foam.a.fill(0); GS.foam.f.fill(0); GS.foam.sheets.forEach(sh => { sh.visible = false; }); }   // a replay starts on a dry deck
+    if (GS.on && GS.wg) gsWgPlace();   // Phase 152b: the floor may have moved (the drawer's wall foot vs the showcase)
     if (GS.on && !was) { GS.cam0 = { p: V.camera.position.clone(), t: V.controls.target.clone() };
       if (GS.conv && GS.minD0 == null) { GS.minD0 = V.controls.minDistance; V.controls.minDistance = 0.2; }   // Phase 146: the head-end close-up sits inside the whole-conveyor orbit limit
       gsCamTarget(); }
@@ -4469,7 +4592,7 @@ varying vec3 vRoomP; uniform vec3 uGlow; uniform float uR, uH, uRin, uHalfArc; u
   },
   getGenset() { return GS.on; },
   getGensetT() { return GS.on ? GS.t : -1; },
-  gensetInfo() { return GS.box ? { H: GS.H, L: GS.L, k: GS.k, conv: GS.conv, shellK: GS.shellK, tips: GS.tips.length, ctx: GS.ctx.length, pipes: GS.pipes.length, fire: GS.fireP.toArray().map(v => +v.toFixed(3)), burst: GS.burst.toArray().map(v => +v.toFixed(3)), src: GS.src.toArray().map(v => +v.toFixed(3)) } : null; },
+  gensetInfo() { return GS.box ? { wg: GS.wg, lift: GS.lift, floorY: GS.floorY, tip: GS.wg ? GS.tips[0].p.toArray().map(v => +v.toFixed(3)) : null, dir: GS.wg ? GS.tips[0].d.toArray().map(v => +v.toFixed(2)) : null, hoseR: GS.hoseR, H: GS.H, L: GS.L, k: GS.k, conv: GS.conv, shellK: GS.shellK, tips: GS.tips.length, ctx: GS.ctx.length, pipes: GS.pipes.length, fire: GS.fireP.toArray().map(v => +v.toFixed(3)), burst: GS.burst.toArray().map(v => +v.toFixed(3)), src: GS.src.toArray().map(v => +v.toFixed(3)) } : null; },
   getRitelineT() { return RL.on ? RL.t : -1; },
   ritelineInfo() { return RL.box ? { on: RL.fireOn, H: RL.H, fire: RL.fireP.toArray().map(v => +v.toFixed(3)), burst: RL.burst.toArray().map(v => +v.toFixed(3)), front: RL.front.toArray(), dist: +RL.fireP.distanceTo(RL.burst).toFixed(3) } : null; },
   getSystem() { return systemOn; },

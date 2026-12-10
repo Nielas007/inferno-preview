@@ -21,7 +21,9 @@
     "full": true,
     "system": false,
     "gun": false,
-    "cutaway": true
+    "cutaway": true,
+    "gensetSystem": true,
+    "genset": true
    }
   },
   "camera": {

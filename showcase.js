@@ -145,14 +145,18 @@ function init(root) {
   };
   // the 3D views, right of the product: each opens the 3D viewer straight in that view (product-sheet.js does the opening)
   const ACT = {
-    full: ['Explore in 3D', 'Full screen — rotate and zoom', '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path d="M12 8l4 2.2v4.6L12 17l-4-2.2v-4.6z"/>'],
+    full: ['The product', 'The whole unit, as it stands', '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'],   // Phase 152: step 1 (full screen = the stage's own button)
     system: ['See the system', 'The fire system on its own', '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5l3 8.5M16 7.5l-3 8.5M8.5 6h7"/>'],
     cutaway: ['T-ROTOR® Technology', 'Look inside a cylinder', '<path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/><path d="M4 14l6-6" stroke-dasharray="2 2"/>'],
     activate: ['Activate system', 'Watch it discharge', '<path d="M12 22c4 0 7-2.7 7-6.6 0-3.1-2-5.4-3.6-7.2-.5 1.6-1.5 2.8-2.7 3.1.4-3.2-1-6.3-3.7-8.3.2 3-1.3 5.2-3 7.2C4.8 11.6 5 13.4 5 15.4 5 19.3 8 22 12 22z"/>'],
     photos: ['View photos', 'Product photography', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M21 17l-5-5-9 7"/>']
   };
   // Phase 151: the short labels of the phone's one-row button bar under the product
-  const ACT_SHORT = { full: 'Full screen', system: 'System', cutaway: 'T-ROTOR®', activate: 'Activate', photos: 'Photos' };
+  const ACT_SHORT = { full: 'Product', system: 'System', cutaway: 'T-ROTOR®', activate: 'Activate', photos: 'Photos' };
+  // Phase 152 (owner: "die work flow van al die modele dieselfde ... die system, die cut away, ens - n selfde pattern met alles"): every
+  // product tells the same story in the same numbered steps - 1 the product, 2 its system, 3 the T-ROTOR® inside, 4 activate - with a
+  // Next button that walks the steps. A step's number is fixed by what it is (a product that lacks a step simply skips its number).
+  const STEP = { full: 1, system: 2, cutaway: 3, activate: 4 };
   const PHONE = window.matchMedia('(max-width: 900px)');
   const viewCache = new Map();
   let actToken = 0;
@@ -165,8 +169,9 @@ function init(root) {
     if (!v.length) v = ['photos'];
     actions.innerHTML = v.map((k, n) => `<button type="button" class="showcase__act${k === 'activate' ? ' showcase__act--live' : ''}" data-view="${k}" style="--n:${n}">
         <span class="showcase__act-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ACT[k][2]}</svg></span>
-        <span class="showcase__act-text"><span class="showcase__act-label">${ACT[k][0]}</span><span class="showcase__act-sub">${ACT[k][1]}</span></span><span class="showcase__act-short" aria-hidden="true">${ACT_SHORT[k] || ACT[k][0]}</span></button>`).join('');
+        <span class="showcase__act-text"><span class="showcase__act-label">${STEP[k] ? `<span class="showcase__act-no">${STEP[k]}</span>` : ''}${ACT[k][0]}</span><span class="showcase__act-sub">${ACT[k][1]}</span></span><span class="showcase__act-short" aria-hidden="true">${STEP[k] ? `<span class="showcase__act-no">${STEP[k]}</span>` : ''}${ACT_SHORT[k] || ACT[k][0]}</span></button>`).join('');
     actions.classList.remove('is-in'); void actions.offsetWidth; actions.classList.add('is-in');
+    setActive(null);   // Phase 152: a new product starts on step 1
   }
   actions.addEventListener('click', e => {
     const b = e.target.closest('.showcase__act'); if (!b) return;
@@ -176,8 +181,7 @@ function init(root) {
       if (r.top < 56 || r.bottom > window.innerHeight) window.scrollBy({ top: r.top - 64, behavior: 'smooth' });
     }
     if (b.dataset.view === 'photos' || !window.DrawerViewer) return it.card.click();
-    if (b.dataset.view === 'full') return goBig('full');   // owner: "Explore in 3D" is the way to go big — full screen
-    live(b.dataset.view);
+    live(b.dataset.view);   // Phase 152: step 1 'The product' plays on the stage too (full screen = the stage's "Explore in 3D" button)
   });
 
   // ── Phase 89: the product on the stage IS the live 3D model (owner: "pressing a button must not open another thing and then
@@ -192,6 +196,9 @@ function init(root) {
   const fsBtn = document.createElement('button');
   fsBtn.type = 'button'; fsBtn.className = 'showcase__fs'; fsBtn.setAttribute('aria-label', 'View full screen');
   fsBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Full screen</span>';
+  const nextBtn = document.createElement('button'); nextBtn.type = 'button'; nextBtn.className = 'showcase__next'; nextBtn.hidden = true;   // Phase 152
+  nextBtn.addEventListener('click', e => { e.stopPropagation(); const b = actions.querySelector(`.showcase__act[data-view="${nextBtn.dataset.view}"]`); if (b) b.click(); });
+  fsBtn.innerHTML = fsBtn.innerHTML.replace(/<span>[^<]*<\/span>/, '<span>Explore in 3D</span>');
   const hint = document.createElement('div'); hint.className = 'showcase__livehint'; hint.textContent = window.matchMedia('(pointer: coarse)').matches ? 'Drag to rotate · pinch to zoom' : 'Drag to rotate · pinch or ⌘ + scroll to zoom';
   const spin = document.createElement('div'); spin.className = 'showcase__spin'; spin.setAttribute('aria-hidden', 'true');
   // Phase 104: back to the whole system — stops the spray / discharge and the turning, returns to the opening view
@@ -441,7 +448,7 @@ function init(root) {
     }
     if (!L.on) {
       L.home = { parent: s3.parentElement, next: s3.nextSibling };
-      stage.append(L.host, hint, spin, resetBtn, povBtn); L.host.appendChild(s3);
+      stage.append(L.host, hint, spin, fsBtn, nextBtn, povBtn); L.host.appendChild(s3);   // Phase 152: step 1 is the reset; the corner goes big
       sizeHost();
       if (DV.setTransparent) DV.setTransparent(true);   // Phase 90: no studio box — the page's showroom shows behind the model
       root.classList.add('is-live'); L.on = true;
@@ -500,11 +507,12 @@ function init(root) {
   }
   function apply(view) {
     const DV = window.DrawerViewer, vss = /vss/.test(items[cur].card.dataset.productGlb || '');
-    if (/genset|transformer-lss|conveyor-lss/.test(items[cur].card.dataset.productGlb || '') && DV.setGenset) {   // Phase 136: the genset's own System view + sequence (Phase 142: + the transformer, Phase 146: + the conveyor)
-      const gl = items[cur].card.dataset.productGlb || '', seq = /transformer-lss/.test(gl) ? 'tr' : /conveyor-lss/.test(gl) ? 'cv' : 'gs';
+    if (/genset|transformer-lss|conveyor-lss|wallguard/.test(items[cur].card.dataset.productGlb || '') && DV.setGenset) {   // Phase 136: the genset's own System view + sequence (Phase 142: + the transformer, Phase 146: + the conveyor, Phase 152b: + the Wall Guards)
+      const gl = items[cur].card.dataset.productGlb || '', seq = /transformer-lss/.test(gl) ? 'tr' : /conveyor-lss/.test(gl) ? 'cv' : /wallguard/.test(gl) ? 'wg' : 'gs';
+      if ((view === 'activate' || view === 'system') && DV.getMode && DV.getMode() !== 'full') DV.setMode('full', { keepView: true });   // Phase 152b: out of the cutaway first - the cylinder whole again
       if (view === 'activate') { const on = !(L.view === 'activate' && DV.getGenset()); DV.setGensetSystem(false); DV.setGenset(on); setActive(on ? 'activate' : null); L.view = on ? 'activate' : null; rlCaptions(on, seq); return; }
       if (view === 'system') { const on = !(L.view === 'system' && DV.getGensetSystem()); DV.setGenset(false); rlCaptions(false); DV.setGensetSystem(on); setActive(on ? 'system' : null); L.view = on ? 'system' : null; return; }
-      gsOff(); if (view === 'full') DV.resetView(); L.view = view; return;
+      gsOff(); if (DV.getMode && DV.getMode() !== view && (view === 'full' || view === 'cutaway')) DV.setMode(view); else if (view === 'full') DV.resetView(); L.view = view; return;   // Phase 152b: the Wall Guards' T-ROTOR cutaway
     }
     if (/riteline/.test(items[cur].card.dataset.productGlb || '') && DV.setRiteline) {   // Phase 127: the Riteline's own sequence
       if (view === 'activate') { const on = !(L.view === 'activate' && DV.getRiteline()); DV.setRiteline(on); setActive(on ? 'activate' : null); L.view = on ? 'activate' : null; rlCaptions(on); return; }
@@ -534,18 +542,22 @@ function init(root) {
     [3.65, '04', 'The cylinder opens — agent races through both spray rings'], [4.6, '05', 'Fine mist from all 12 nozzles — cooled, fire out']];   // Phase 142
   const CV_STEPS = [[0, '01', 'Conveyor running — the LSS stands guard'], [1.2, '02', 'A fire starts on the belt at the head pulley'], [3.4, '03', 'The detection tube bursts at the heat'],
     [3.65, '04', 'The cylinder opens — agent races down the spray line'], [4.6, '05', 'Mist from every spray frame along the belt — fire out']];   // Phase 146
-  const gsOff = () => { const DV = window.DrawerViewer; if (DV && DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } if (L.seq === 'gs' || L.seq === 'tr' || L.seq === 'cv') rlCaptions(false); };
+  // Phase 152b: the Wall Guards - the hand gun, no detection line
+  const WG_STEPS = [[0, '01', 'Wall Guard on standby — charged and ready'], [0.8, '02', 'A fire starts on the floor in front of it'], [2.2, '03', 'Lift the gun — the hose pays out off the reel'],
+    [3.9, '04', 'Squeeze — T-ROTOR® foam mist straight at the fire'], [6.4, '05', 'Fire out — knocked down from a safe distance']];
+  const GS_SEQ = /^(gs|tr|cv|wg)$/;
+  const gsOff = () => { const DV = window.DrawerViewer; if (DV && DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } if (GS_SEQ.test(L.seq || '')) rlCaptions(false); };
   const rlCap = document.createElement('div'); rlCap.className = 'showcase__rlcap'; rlCap.setAttribute('aria-live', 'polite');
   let rlRaf = 0, rlLast = '';
   // Phase 130 (owner: "a rewatch button somewhere"): plays the sequence again from the closed door, while it runs
   const rlReplay = document.createElement('button'); rlReplay.type = 'button'; rlReplay.className = 'showcase__rlreplay';
   rlReplay.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Rewatch</span>';
   rlReplay.addEventListener('click', e => { e.stopPropagation(); const DV = window.DrawerViewer; if (!DV || !DV.setRiteline) return;
-    if (L.seq === 'gs' || L.seq === 'tr' || L.seq === 'cv') { const sq = L.seq; DV.setGenset(true); setActive('activate'); L.view = 'activate'; rlCaptions(true, sq); return; }   // Phase 136/142
+    if (GS_SEQ.test(L.seq || '')) { const sq = L.seq; DV.setGenset(true); setActive('activate'); L.view = 'activate'; rlCaptions(true, sq); return; }   // Phase 136/142
     DV.setRiteline(true); setActive('activate'); L.view = 'activate'; rlCaptions(true); });
   function rlCaptions(on, seq = 'rl') {
     cancelAnimationFrame(rlRaf); rlLast = ''; root.classList.toggle('is-riteline', !!on); L.seq = on ? seq : null;
-    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = seq === 'gs' || seq === 'tr' || seq === 'cv' ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
+    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'wg' ? WG_STEPS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = GS_SEQ.test(seq) ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
     if (!on) { rlCap.classList.remove('is-on'); return; }
     if (!rlCap.isConnected) stage.appendChild(rlCap);
     if (!rlReplay.isConnected) stage.appendChild(rlReplay);
@@ -559,7 +571,12 @@ function init(root) {
     tick();
   }
   function setActive(view) {
-    actions.querySelectorAll('.showcase__act').forEach(b => b.classList.toggle('is-on', b.dataset.view === view));
+    const on = view || 'full';   // Phase 152: nothing running = step 1, the product as it stands
+    actions.querySelectorAll('.showcase__act').forEach(b => b.classList.toggle('is-on', b.dataset.view === on));
+    const steps = [...actions.querySelectorAll('.showcase__act')].map(b => b.dataset.view).filter(k => STEP[k]);
+    const i = steps.indexOf(on), nx = steps.length > 1 ? steps[(i + 1) % steps.length] : null;
+    nextBtn.hidden = !nx; nextBtn.dataset.view = nx || '';
+    if (nx) nextBtn.innerHTML = `<span class="showcase__next-k">${STEP[nx] === 1 ? 'Again' : 'Next'}</span><span class="showcase__act-no">${STEP[nx]}</span>${ACT_SHORT[nx]}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
     const a = actions.querySelector('.showcase__act[data-view="activate"] .showcase__act-sub');
     if (a) a.textContent = view === 'activate' ? 'Press again to stop' : ACT.activate[1];
   }

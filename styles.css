@@ -5242,3 +5242,34 @@ html.has-scrolled .hero__cue { opacity: 0; transform: translate(-50%, 10px); poi
     font-size: 9.5px; line-height: 1; letter-spacing: 0.02em; }
   .product-drawer.pv-mobile.pv-many-views .drawer__mode::before { flex: 0 0 18px; width: 18px; height: 18px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   PHASE 152 — one pattern for every product: numbered steps (1 product · 2 system · 3 T-ROTOR® · 4 activate), a Next button on
+   the stage that walks them, and "Explore in 3D" (full screen) in the stage corner where Reset was (step 1 is the reset now).
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+.showcase__act-no { display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-right: 8px; padding: 0 4px; border-radius: 999px; vertical-align: 1px;
+  font: 600 10px/1 var(--font-ui, Inter, sans-serif); letter-spacing: 0; color: #fff; background: rgba(255, 255, 255, 0.12); }
+.showcase__act.is-on .showcase__act-no { background: #e4202c; }
+.showcase__fs { right: 4%; bottom: 6%; }
+.showcase.has-3d .showcase__fs { display: inline-flex; }
+.showcase__next { position: absolute; z-index: 5; left: 50%; bottom: 3%; transform: translateX(-50%); display: none; align-items: center; gap: 8px;
+  padding: 9px 14px 9px 16px; border-radius: 999px; cursor: pointer; white-space: nowrap; color: #fff; font: 500 13px/1 var(--font-ui, Inter, sans-serif);
+  border: 1px solid rgba(255, 255, 255, 0.28); background: rgba(14, 15, 19, 0.7); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: background 200ms ease, border-color 200ms ease; }
+.showcase__next .showcase__act-no { margin-right: 0; background: #e4202c; }
+.showcase__next-k { font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(241, 242, 245, 0.6); }
+.showcase__next:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.5); }
+.showcase.has-3d .showcase__next:not([hidden]) { display: inline-flex; }
+.showcase.has-3d .showcase__livehint { opacity: 0 !important; }   /* the Next button takes its place */
+.showcase .showcase__rlreplay { right: auto; left: 4%; }   /* Phase 152b: Rewatch on the stage's left - the Next pill holds the middle */
+@media (max-width: 900px) {   /* Phase 152b: on a phone the step chips sit over the stage's foot - the caption goes up top, Rewatch and Next share the row above the chips */
+  .showcase .showcase__rlcap { left: 14px; right: 62px; top: 10px; bottom: auto; max-width: none; transform: translateY(-6px); padding: 8px 14px 8px 10px; border-radius: 14px; }
+  .showcase .showcase__rlcap.is-on { transform: none; }
+  .showcase .showcase__rlreplay { left: 14px; bottom: 64px; padding: 8px 12px 8px 10px; }
+  .showcase.is-riteline .showcase__next { left: auto; right: 14px; transform: none; }
+}
+@media (max-width: 900px) {
+  .showcase .showcase__fs { top: 8px; bottom: auto; right: 14px; }
+  .showcase__next { bottom: 64px; font-size: 12px; padding: 8px 12px 8px 14px; }
+  .showcase .showcase__act-short .showcase__act-no { min-width: 15px; height: 15px; margin-right: 5px; font-size: 9px; }
+}

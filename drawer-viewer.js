@@ -840,6 +840,9 @@ function build() {
                         lodGpu: new Set([L]), lodPrep: null, lodT: null, lodZD: null, lodRateT: 0, lodAbort: null, lodLoadingN: null };
       V.renderer.shadowMap.needsUpdate = true;
       showOnly(url);
+      // Phase 156: the Skiddy's Activate overlay (nozzle off the reel + the burning pallet), fetched behind the model
+      if (SK_RE.test(url)) _gltf.load(SK_OVERLAY_URL, gl => { const rr = V.models[url]; if (!rr || rr.production !== asset) return; skAttach(rr, gl.scene); if (GS.skWant && V.url === url) { GS.skWant = false; DrawerViewer.setGenset(true); } },
+        undefined, err => console.warn('[drawer-viewer] skiddy activate overlay failed', err));
     } catch (err) {
       console.error('[drawer-viewer] production asset failed', url, err);
       asset.dispose();
@@ -858,6 +861,7 @@ function build() {
     if (r.aoBlob) { V.scene.remove(r.aoBlob); r.aoBlob.geometry.dispose(); r.aoBlob.material.map.dispose(); r.aoBlob.material.dispose(); }
     if (V.url === url && floorOcc) { floorOcc(); floorOcc = null; }
     if (r.groundOcc) r.groundOcc.texture.dispose();
+    if (r.skOverlay) { r.skOverlay.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); if (!SK_PROD_MATS.has(o.material)) [].concat(o.material).forEach(m => m.dispose()); }); r.skOverlay.parent && r.skOverlay.parent.remove(r.skOverlay); r.skOverlay = null; }   // Phase 156
     r.production.dispose();
     delete V.models[url];
     if (V.aoBlob === r.aoBlob) V.aoBlob = null;
@@ -2642,7 +2646,7 @@ function frame() {
 
 
   if (POV.save) updatePOV(Math.min(_dt, 0.1));   // Phase 119: the operator's view owns the camera
-  else if (V.pcam && V.pcam.active) V.pcam.update(_dt);
+  else if (V.pcam && V.pcam.active && !(GS.sk && (GS.on || GS.camTo))) V.pcam.update(_dt);   // (Phase 156: the Skiddy's Activate camera - framing the unit AND the pallet in front of it - runs the plain orbit, like the GLB products)
   else {   // Phase 147 (owner: "the products only turn, they must not tilt up or down — the LSS products tilt too"): the showcase's
     // tilt lock (setPolarLock) only reached the production camera; the GLB products (genset, transformer, Riteline, conveyor)
     // ran the plain orbit. Here the lock holds the camera's CURRENT tilt, so the visitor only turns the product, the opening
@@ -3215,7 +3219,8 @@ function gsSetup() {
   // 130 L wall unit) - board/stand/bracket = the context, valve = the cylinders, pipe + hose = the route; no detection line: a fire
   // starts on the floor in front, the gun (GS_Nozzles_Hand, origin = its hose inlet) lifts out of its holder to GS_Hand_Spray,
   // aimed at the fire, a live hose follows it out of the roller guide (GS_Hose_Exit) and it sprays T-ROTOR mist until the fire is out
-  GS.wg = /wallguard|extinguishers-6l/.test(V.url);
+  GS.wg = /wallguard|extinguishers-6l|skiddy/.test(V.url);
+  GS.sk = SK_RE.test(V.url);   // Phase 156: the Skiddy - the hand nozzle off its hose reel (its rig lives in the Activate overlay)
   // Phase 153 (owner: "die work flow van al die modele dieselfde"; Activate = "Water Mist spuit"): the 6L pair runs the Wall Guard's
   // hand-nozzle sequence (PASS: the pin out, the nozzle off its clip and aimed, the lever squeezed, a sweep) - the vessels are the
   // context (a glass ghost in the System view), the agent runs up the dip tube, through the valve and out along the hose (GS_Route)
@@ -3231,6 +3236,7 @@ function gsSetup() {
       else if (n === 'GS_Nozzles_Hand_F') RF.hand = o; else if (n === 'GS_Hand_Spray_F') RF.handSpray = o; else if (n === 'GS_Hose_Exit_F') RF.hoseExit = o; else if (o.isMesh && n === 'GS_Pipes_Tail_F') RF.tail = o;
       else if (n === 'GS_Fittings_Lever_F') RF.lever = o; else if (n === 'GS_Lever_Sq_F') RF.leverSq = o; else if (n === 'GS_Fittings_Pin_F') RF.pin = o;
       if (n === 'GS_Fire' && o.userData && o.userData.tire) GS.tireDims = o.userData.tire; }
+    if (GS.sk && n === 'GS_Fire') GS.skFire = o;
     if (o.isMesh && GS_CTX.test(n) || o.isMesh && o.parent && GS_CTX.test(o.parent.name || '')) { GS.ctx.push(o); if (/GS_Shell/.test(n + (o.parent && o.parent.name))) shell.push(o); if (/GS_Engine/.test(n + (o.parent && o.parent.name))) engine = engine || o; }
     else if (o.isMesh && (GS_SYS.test(n) || o.parent && GS_SYS.test(o.parent.name || ''))) { GS.sysParts.push(o); if (/GS_Pipes/.test(n + (o.parent && o.parent.name))) GS.pipes.push(o); if (/GS_Cylinders/.test(n + (o.parent && o.parent.name))) cyl = cyl || o; }
     else if (GS.ext && o.isMesh && underMain(o)) GS.ctx.push(o);   // Phase 153: vessel, boot, label, liquid
@@ -3250,8 +3256,10 @@ function gsSetup() {
   if (!GS.ctx.length || !GS.pipes.length) { GS.ctx = []; GS.sysParts = []; GS.tips = []; GS.pipes = []; GS.key = null; return false; }   // not the genset
   GS.box = new THREE.Box3(); shell.forEach(o => GS.box.expandByObject(o));
   if (GS.wg && r.unitBox) GS.box.copy(r.unitBox);   // Phase 152b: the unit itself, never the wall it hangs on
+  if (GS.sk && r.production) { GS.box.makeEmpty(); for (const l of r.production.lods.values()) if (l.scene.visible) GS.box.expandByObject(l.scene); }   // Phase 156: the Skiddy itself, not its pallet
   if (GS.box.isEmpty()) GS.box.setFromObject(g);
   if (GS.wg && !(GS.hand && GS.handSpray && GS.hoseExit && GS.tips.length)) GS.wg = false;   // an older export without the gun rig
+  if (GS.sk && !(GS.wg && GS.skFire)) GS.sk = false;
   if (GS.ext && !(GS.wg && GS.lever && GS.leverSq && GS.pin && GS.route)) GS.ext = false;
   GS.rigs = GS.wg ? [GS] : [];
   if (GS.ext && RF.hand && RF.handSpray && RF.hoseExit && RF.tail && RF.lever && RF.leverSq && RF.pin && GS.tips.length > 1) { GS.rF = RF; GS.rigs.push(RF); }   // Phase 155: both nozzles out
@@ -3335,7 +3343,9 @@ function gsSetup() {
     const spF = Math.max(0.3 * GS.k, GS.rF.handSpray.getWorldPosition(new THREE.Vector3()).distanceTo(GS.fireP));
     GS.mist = gsBuildMist([GS.tips[0]], GS.wgSpan, { v2: true, core: true, life: 0.6, reach: 1.15, spread: 17, size: 0.0085, per: 4200, opacity: 0.8, drag: 1.4, stretch: 0.028, grow: 2.4, foamK: 0 });
     GS.foamJet = gsBuildMist([GS.tips[1]], spF, { v2: true, foam: true, core: true, life: 0.85, reach: 1.05, spread: 7.5, size: 0.021, per: 2000, opacity: 1, drag: 0.6, grav: 1.6, stretch: 0.012, grow: 1.1, foamK: 1.4 });
-  } else
+  } else if (GS.sk)   // Phase 156: the Skiddy's T-ROTOR foam mist - a long, dense, streaking cone that reaches the stack (~1 m)
+    GS.mist = gsBuildMist(GS.tips, GS.wgSpan, { v2: true, core: true, life: 0.62, reach: 1.0, spread: 13, size: 0.011, per: 4600, opacity: 0.85, drag: 0.9, stretch: 0.026, grow: 2.2, foamK: 1.2 });
+  else
   GS.mist = GS.wg ? gsBuildMist(GS.tips, GS.wgSpan, GS.ext ? { life: 0.55, reach: 1.12, spread: 15, size: 0.012, per: 3800, opacity: 0.72 } : { life: 0.55, reach: 1.12, spread: 16, size: 0.02, per: 3200, opacity: 0.8 })   // (the 6L: a finer mist)
     : gsBuildMist(GS.tips, GS.L, GS.openAir ? { life: 0.42, reach: 0.62, spread: 30, size: 0.034, per: 2400, opacity: 0.85 }
     : GS.conv ? { life: 0.3, reach: 0.04, spread: 30, size: 0.0042, per: 1000, opacity: 0.8 } : {});
@@ -3437,7 +3447,11 @@ function gsWgRig() {
     let a = o; while (a && a !== sys) { if (hands.includes(a)) return; a = a.parent; }
     const P = o.geometry.attributes.position, step = Math.max(1, Math.floor(P.count / 120));
     for (let i = 0; i < P.count; i += step) GS.wgPts.push(v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld).clone()); });
+  if (GS.sk) { const r = V.models[GS.key]; if (r && r.production) for (const l of r.production.lods.values()) if (l.scene.visible) l.scene.traverse(o => {   // Phase 156: the Skiddy's own silhouette
+    if (!o.isMesh || o.userData.pvOverlay || !o.geometry || !o.geometry.attributes.position) return; const P = o.geometry.attributes.position, step = Math.max(1, Math.floor(P.count / 120));
+    for (let i = 0; i < P.count; i += step) GS.wgPts.push(v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld).clone()); }); }
   if (GS.rF) exTireBuild();
+  if (GS.sk) skBuild();
   gsWgPlace();
 }
 function gsRigInit(R) {
@@ -3452,6 +3466,7 @@ function gsRigInit(R) {
   if (R.tail) { const tg = R.tail.geometry; if (!tg.boundingBox) tg.computeBoundingBox(); const s = tg.boundingBox.getSize(new THREE.Vector3()).toArray().sort((a, b) => a - b);
     R.hoseR = Math.max(0.006, Math.min(0.02, (s[0] + s[1]) / 4)); }
   R.liftL = 0; R.lift = -1;
+  if (GS.sk) R.hoseR = 0.0127;   // Phase 156: the Skiddy's 25 mm hose
   if (GS.ext) {   // Phase 153: the whole hose is live once the nozzle moves - it starts on the hose's own centreline (no jump)
     R.hoseR = 0.0105; R.hoseLen = R.hoseExit.userData.len || 0.39;
     R.restPts = (R.hoseExit.userData.rest || []).map(a => new THREE.Vector3(a[0], a[1], a[2]));
@@ -3480,6 +3495,7 @@ function gsWgPlace() {
   for (const R of GS.rigs) gsRigPlace(R, fy);
   if (GS.ext) GS.engBox = new THREE.Box3(new THREE.Vector3(GS.fireP.x - 0.3 * k, fy, GS.fireP.z - 0.3 * k), new THREE.Vector3(GS.fireP.x + 0.3 * k, fy + 0.35 * k, GS.fireP.z + 0.3 * k));
   if (GS.rF) exTirePlace();
+  if (GS.skd) skPlace();
   GS.openAt = null;
 }
 // Phase 155b (owner: "mens kan kies wat jy wil activate"): Both (the mist, then the foam) / the Water Mist alone / the Foam Mist alone
@@ -3493,6 +3509,8 @@ function gsRigPlace(R, fy) {
   // the spray pose (reel frame): the export's, never lower than hip height; the barrel turned onto the fire
   const fl = sys.worldToLocal(new THREE.Vector3(0, fy, 0)).y, P1 = R.handSpray.position.clone(); P1.y = Math.max(P1.y, fl + (GS.ext ? 0.3 : 0.62));   // (the 6L: chest-high for a 0.6 m cylinder)
   let tgt = sys.worldToLocal(GS.fireP.clone()).add(new THREE.Vector3(0, GS.ext ? 0.06 : 0.12, 0));
+  if (GS.sk && GS.skd) { const c = GS.skd.home.clone(), toS = new THREE.Vector3(P1.x - c.x, 0, P1.z - c.z).normalize();   // Phase 156: the near face of the stack, a little under half its height
+    tgt = c.addScaledVector(toS, 0.3).add(new THREE.Vector3(0, 0.4 * GS.skd.stackH, 0)); }
   if (GS.rF) {   // Phase 155: the near top of the tyre - the base of its flames (the foam lobs a little higher: it arcs down onto it)
     const c = sys.worldToLocal(exTireHome(R.ti || 0)), toS = new THREE.Vector3(P1.x - c.x, 0, P1.z - c.z).normalize();   // (Phase 155c: each at its own tyre)
     tgt = c.addScaledVector(toS, R.foam ? 0.02 : 0.1).add(new THREE.Vector3(0, GS.tireDims[2] + (R.foam ? 0.13 : -0.01), 0)); }
@@ -3565,7 +3583,7 @@ function gsRigHand(R, dt, on, t) {
   } else {
     const c1 = A.clone().addScaledVector(R.exitDir, a), c2 = B.clone().addScaledVector(dB, -a); c1.y -= sag; c2.y -= sag * 0.6;
     geo = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(A.clone(), c1, c2, B.clone()), 48, R.hoseR, 10, false); }
-  if (!R.tube) { R.tube = new THREE.Mesh(geo, R.tail ? R.tail.material : new THREE.MeshStandardMaterial({ color: 0xb01818, roughness: 0.55 }));
+  if (!R.tube) { R.tube = new THREE.Mesh(geo, R.tail ? R.tail.material : GS.sk ? new THREE.MeshStandardMaterial({ color: 0x2f6aa3, roughness: 0.5 }) : new THREE.MeshStandardMaterial({ color: 0xb01818, roughness: 0.55 }));
     R.tube.castShadow = true; R.tube.raycast = () => {}; h.parent.add(R.tube); }
   else { R.tube.geometry.dispose(); R.tube.geometry = geo; }
   R.tube.visible = true;
@@ -3923,6 +3941,197 @@ function exTireDispose() {
   if (GS.foamJet) { V.scene.remove(GS.foamJet.pts); GS.foamJet.pts.geometry.dispose(); GS.foamJet.pts.material.dispose(); }
   if (!POV.on) V.controls.enabled = true; V.renderer.domElement.style.cursor = '';
 }
+// ── Phase 156: the Skiddy's Activate ──────────────────────────────────────────────────────────────────────────────────────
+// owner: "skiddy het ook n activation knoppie nodig?" -> "Nozzle off the reel" + "Pallet with boxes": a wooden pallet stacked with
+// cardboard boxes catches fire in front of the unit (a warehouse fire); the nozzle comes off the reel, the hose pays out after it and
+// T-ROTOR® foam mist knocks the stack down and seals it under a foam blanket. The production asset stays as it is: an overlay
+// (models/skiddy/skiddy-activate.glb, phase156_skiddy/export156.py) in the asset's own space carries the coil and the nozzle as
+// parts of their own (the production mesh is one piece), the supply hose, the rig's empties and the pallet - it shows only while
+// Activate runs, the production hose reel hidden under it, and wears the production materials.
+const SK_OVERLAY_URL = 'models/skiddy/skiddy-activate.glb?v=1', SK_RE = /skiddy\.asset\.json/, SK_PROD = /^LOD\d+_(HoseNozzle|SupplyHose)/, SK_PROD_MATS = new WeakSet();
+const SK_STOP = 9.4;   // the nozzle shuts: the stack is out and blanketed
+// the flames (m, the stack's own space, from its centre on the floor): [dx, y, dz, w, h] - the near face (toward the unit) is -z
+const SK_CARDS = [[0.25, 0.1, -0.44, 0.55, 0.75], [-0.3, 0.18, -0.44, 0.45, 0.6], [0.05, 0.01, -0.42, 0.7, 0.36], [-0.45, 0.01, -0.34, 0.4, 0.3], [0.5, 0.01, -0.24, 0.36, 0.3],
+  [0.25, 0.464, -0.26, 0.5, 0.7], [-0.33, 0.464, -0.32, 0.45, 0.6], [0.31, 0.704, 0.06, 0.55, 0.9], [-0.42, 0.744, 0.15, 0.4, 0.75], [-0.2, 0.944, -0.04, 0.7, 1.15],
+  [-0.1, 0.944, 0.1, 0.5, 0.95], [0.62, 0.3, -0.05, 0.42, 0.7], [-0.68, 0.3, 0.05, 0.42, 0.7], [0.05, 0.4, 0.44, 0.6, 1.0]];
+const SK_GLSL = `
+  float skh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float skn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(skh(i), skh(i + vec3(1.0, 0.0, 0.0)), f.x), mix(skh(i + vec3(0.0, 1.0, 0.0)), skh(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+               mix(mix(skh(i + vec3(0.0, 0.0, 1.0)), skh(i + vec3(1.0, 0.0, 1.0)), f.x), mix(skh(i + vec3(0.0, 1.0, 1.0)), skh(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z); }
+  float skfb(vec3 p) { return skn(p) * 0.55 + skn(p * 2.1 + 3.7) * 0.3 + skn(p * 4.3 - 1.3) * 0.15; }
+  float skReach() { return uSpread - distance(vSkP, uIgn) + (skfb(vSkP * 7.0) - 0.5) * 0.35; }                 /* > 0: the fire has got there */
+  float skCharK() { return uChar * smoothstep(0.0, 0.22, skReach()) * (0.55 + 0.45 * smoothstep(0.3, 0.7, skfb(vSkP * 13.0))) * (0.55 + 0.45 * smoothstep(0.05, 0.8, vSkP.y)); }
+  float skWetK() { return 0.5 + 0.5 * smoothstep(0.35, 0.6, skfb(vSkP * 5.0 + 1.7)); }
+  void skSurf(inout vec3 col, float wood) {
+    float fib = skn(vSkP * vec3(70.0, 9.0, 70.0)) * 0.6 + skn(vSkP * 180.0) * 0.4;                              /* cardboard fibre / wood grain */
+    col *= 0.9 + 0.2 * fib * (1.0 - 0.4 * wood) + wood * 0.14 * (skn(vec3(vSkP.x * 3.0, vSkP.y * 40.0, vSkP.z * 40.0)) - 0.5);
+    float r = skReach(), sc = uChar * smoothstep(-0.18, 0.02, r) * (1.0 - smoothstep(0.02, 0.2, r));
+    col = mix(col, col * vec3(0.5, 0.36, 0.24), sc * 0.85);                                                       /* scorched brown at the burn front */
+    col = mix(col, vec3(0.05, 0.043, 0.038), skCharK() * 0.84);                                                  /* charred black */
+    col *= 1.0 - 0.38 * uWet * skWetK(); }
+  vec3 skGlow() {
+    float n = skfb(vSkP * 16.0 + vec3(0.0, -uTime * 0.12, 0.0)), crack = smoothstep(0.58, 0.8, n), fl = 0.8 + 0.2 * sin(uTime * 9.0 + n * 14.0);
+    return mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.12), smoothstep(0.65, 0.9, n)) * crack * skCharK() * uHeat * 3.2 * fl; }`;
+function skAttach(r, sc) {
+  const mats = {};
+  r.production.root.traverse(o => { const m = o.isMesh && !o.userData.pvOverlay && SK_PROD.exec(o.name); if (m && !mats[m[1]]) mats[m[1]] = o.material; });
+  sc.traverse(o => { if (!o.isMesh) return; o.userData.pvOverlay = true; o.castShadow = true; o.receiveShadow = true;
+    const nm = /^GS_(Coil|Nozzles_Hand)/.test(o.name) ? 'HoseNozzle' : /^GS_Pipes_Supply/.test(o.name) ? 'SupplyHose' : null;
+    if (nm && mats[nm]) { o.material.dispose(); o.material = mats[nm]; SK_PROD_MATS.add(mats[nm]); } });
+  sc.visible = false; r.production.root.add(sc); sc.updateMatrixWorld(true); r.skOverlay = sc;
+}
+function skBuild() {
+  const k = GS.k || 1, sys = GS.hand.parent, ud = GS.skFire.userData || {}, pl = ud.pallet || [1.2, 0.8, 0.94];
+  const d = GS.skd = { sys, home: GS.skFire.position.clone(), stackH: pl[2], pw: pl[0], pd: pl[1], boxes: [], inv: new THREE.Matrix4(), q: new THREE.Quaternion(), yaw: 0,
+    shown: null, lodN: -1, stack: null, fire: 0, pnext: 0, bb: new THREE.Box3() };
+  d.home.y = 0;
+  for (const b of ud.boxes || []) d.boxes.push({ c: new THREE.Vector3(b[0], b[1], b[2]), h: new THREE.Vector3(b[3], b[4], b[5]) });
+  d.boxes.push({ c: new THREE.Vector3(d.home.x, 0.072, d.home.z), h: new THREE.Vector3(d.pw / 2, 0.072, d.pd / 2), pallet: true });
+  d.pallet = sys.getObjectByName('SK_Pallet'); d.crates = sys.getObjectByName('SK_Boxes');
+  // the cardboard, its tape and the pallet's pine: they scorch out from the seat of the fire, char black, glow in the cracks while
+  // they burn and darken where the foam mist wets them
+  const U = d.U = { uChar: { value: 0 }, uHeat: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uSpread: { value: 0 }, uIgn: { value: new THREE.Vector3(d.home.x + 0.25, 0.12, d.home.z - 0.38) } };
+  for (const o of [d.pallet, d.crates]) if (o) o.traverse(m => { if (!m.isMesh || !m.material) return; const mt = m.material, nm = mt.name || '', wood = /Wood/.test(nm) ? 1 : 0;
+    m.castShadow = true; m.receiveShadow = true;
+    mt.color.set(/Tape/.test(nm) ? 0xb08d58 : wood ? 0xc4a37a : 0x9a7148); mt.roughness = /Tape/.test(nm) ? 0.42 : 0.9; mt.metalness = 0; mt.envMapIntensity = 0.6;
+    mt.onBeforeCompile = sh => { Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkP = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkP; uniform float uChar, uHeat, uWet, uTime, uSpread; uniform vec3 uIgn;' + SK_GLSL)
+        .replace('#include <color_fragment>', `#include <color_fragment>\nskSurf(diffuseColor.rgb, ${wood.toFixed(1)});`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, uWet * 0.7 * skWetK());')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += skGlow();'); };
+    mt.customProgramCacheKey = () => 'sk-stack-' + wood; mt.needsUpdate = true; });
+  // the flames: many cards over the stack, each catching as the fire spreads to it and dying back as the foam mist reaches it
+  const fg = GS.fire; fg.userData.cards.forEach(m => { fg.remove(m); m.geometry.dispose(); m.material.dispose(); }); fg.userData.cards = [];
+  SK_CARDS.forEach(([dx, y, dz, w, hh], j) => {
+    const m = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uSeed: { value: 1.3 + j * 1.71 }, uAmt: { value: 0 } }, vertexShader: FIRE_VS, fragmentShader: FIRE_FS,
+      defines: { OCT: COARSE ? 3 : 5 }, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const cg = new THREE.PlaneGeometry(w, hh); cg.translate(0, hh / 2 - 0.03, 0); const me = new THREE.Mesh(cg, m); me.position.set(dx, y, dz); me.renderOrder = 9;
+    me.userData.ph = new THREE.Vector3(d.home.x + dx, y, d.home.z + dz).distanceTo(U.uIgn.value) * 1.1;   // it catches as the fire spreads to it
+    me.userData.out = Math.min(1, Math.max(0, (dz + 0.44) / 0.9 + y * 0.3));   // the near face goes out first, the top and the back last
+    fg.add(me); fg.userData.cards.push(me); });
+  // smoke (grey-brown, thick while it burns), steam where the mist strikes the hot stack
+  d.smoke = rlSteam(COARSE ? 300 : 640, 0.34 * k, 0.42, true); d.smoke.mat.uniforms.uGlow = { value: 0 };
+  d.smoke.mat.fragmentShader = d.smoke.mat.fragmentShader.replace('uniform float uOpacity, uTime;', 'uniform float uOpacity, uTime, uGlow;')
+    .replace('vec3 c = mix(vec3(0.86, 0.89, 0.93), vec3(1.0), wisp * 0.5 + 0.35);', 'vec3 c = mix(vec3(0.07, 0.065, 0.06), vec3(0.3, 0.29, 0.28), wisp * 0.6 + 0.1) + vec3(0.9, 0.32, 0.06) * 0.4 * uGlow * (1.0 - smoothstep(0.0, 0.16, vT));');
+  d.smoke.mat.blending = THREE.NormalBlending;
+  d.steam = rlSteam(COARSE ? 280 : 600, 0.14 * k, 0.16, true);
+  d.steam.mat.fragmentShader = d.steam.mat.fragmentShader.replace('vec3 c = mix(vec3(0.86, 0.89, 0.93), vec3(1.0), wisp * 0.5 + 0.35);', 'vec3 c = mix(vec3(1.25, 1.3, 1.36), vec3(1.7), wisp * 0.5 + 0.3);');
+  // the foam blanket: what lands on the boxes stays on them (the stack's own space)
+  const pn = d.pn = COARSE ? 1800 : 3400, pg = d.pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pn * 3).fill(-1e4), 3)); pg.setAttribute('aSz', new THREE.BufferAttribute(new Float32Array(pn), 1));
+  pg.setAttribute('aR', new THREE.BufferAttribute(new Float32Array(pn), 1)); pg.setAttribute('aB', new THREE.BufferAttribute(new Float32Array(pn), 1));
+  const pm = new THREE.ShaderMaterial({ uniforms: { uScale: { value: 600 }, uTime: { value: 0 }, uColor: { value: new THREE.Color(2.0, 2.04, 2.1) }, uOpacity: { value: 0.95 } },
+    vertexShader: `attribute float aSz; attribute float aR; attribute float aB; uniform float uScale, uTime; varying float vT; varying float vK; varying float vTint; varying float vR; varying vec2 vDir;
+      void main() { vR = aR; vT = 0.0; vK = 1.0; vTint = 0.0; vDir = vec2(1.0, 0.0); float age = uTime - aB;
+        float gr = (0.4 + 0.6 * smoothstep(0.0, 0.8, age)) * (1.0 - 0.4 * smoothstep(14.0, 30.0, age));
+        vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSz * gr * uScale / max(0.0001, -mv.z); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: FOAM_BLOB_FS, transparent: true, depthWrite: false });
+  d.pile = new THREE.Points(pg, pm); d.pile.frustumCulled = false; d.pile.renderOrder = 9; d.pile.visible = false; sys.add(d.pile);
+  skReset();
+}
+function skPlace() {
+  const d = GS.skd, k = GS.k || 1, sys = d.sys; sys.updateMatrixWorld(true);
+  d.inv.copy(sys.matrixWorld).invert(); sys.getWorldQuaternion(d.q); d.yaw = 2 * Math.atan2(d.q.y, d.q.w);
+  const W = (x, y, z) => sys.localToWorld(new THREE.Vector3(x, y, z));
+  GS.fire.position.copy(W(d.home.x, 0, d.home.z)); GS.fire.quaternion.copy(d.q); GS.fire.scale.setScalar(k);
+  GS.glow.position.copy(W(d.home.x, 0.5, d.home.z - 0.1));
+  GS.light.position.copy(W(d.home.x, 1.25, d.home.z - 0.55)); GS.light.distance = 7 * k;
+  GS.fireH = (d.stackH + 0.8) * k;
+  const bb = new THREE.Box3(); for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const yy of [0, d.stackH + 0.25]) bb.expandByPoint(W(d.home.x + sx * 0.75, yy, d.home.z + sz * 0.6));
+  GS.engBox = bb;   // (the haze as the mist knocks it down)
+  d.bb.makeEmpty(); for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const yy of [0, 4.5]) d.bb.expandByPoint(W(d.home.x + sx * 3, yy, d.home.z + sz * 3));
+}
+function skReset() {
+  const d = GS.skd; if (!d) return;
+  d.pnext = 0; d.fire = 0; const pa = d.pg.attributes.position; pa.array.fill(-1e4); pa.needsUpdate = true;
+  for (const u of ['uChar', 'uHeat', 'uWet', 'uSpread']) d.U[u].value = 0;
+  for (const S of [d.smoke, d.steam]) { S.life.fill(99); S.acc = 0; S.pts.visible = false; }
+}
+// how hard the stack burns: it takes ~2.4 s to get going, the foam mist needs ~4 s to knock it all down
+function skFireT(t) { const hit = GS.openAt ? GS.openAt[0] : Infinity; return rlEase((t - 0.8) / 2.4) * (1 - rlEase((t - hit - 0.8) / 3.6)); }
+// a droplet meets the stack (its world position): it stays on it - some of it builds the foam blanket (it spills over the box tops
+// too), and while the stack burns it flashes to steam
+const _skP = new THREE.Vector3(), _skW = new THREE.Vector3();
+function skHit(M, i, x, y, z) {
+  const d = GS.skd; if (!d.stack) return false;
+  const p = _skP.set(x, y, z).applyMatrix4(d.inv);
+  for (const b of d.boxes) {
+    const dx = p.x - b.c.x, dy = p.y - b.c.y, dz = p.z - b.c.z;
+    if (Math.abs(dx) > b.h.x || Math.abs(dy) > b.h.y || Math.abs(dz) > b.h.z) continue;
+    const k = GS.k || 1;
+    if (d.fire > 0.05 && Math.random() < 0.004 + 0.02 * d.fire) rlEmit(d.steam, 1, j => { const S = d.steam; S.pos[j * 3] = x; S.pos[j * 3 + 1] = y + 0.01 * k; S.pos[j * 3 + 2] = z;
+      S.vel[j * 3] = (Math.random() - 0.5) * 0.12 * k; S.vel[j * 3 + 1] = (0.2 + Math.random() * 0.2) * k; S.vel[j * 3 + 2] = (Math.random() - 0.5) * 0.12 * k; S.life[j] = 0; S.max[j] = 1.2 + Math.random(); });
+    if (Math.random() < (COARSE ? 0.26 : 0.11)) {
+      const px = b.h.x - Math.abs(dx), py = b.h.y - Math.abs(dy), pz = b.h.z - Math.abs(dz), e = 0.006; let fx = p.x, fy = p.y, fz = p.z;
+      if (!b.pallet && Math.random() < 0.4) { fx = b.c.x + (Math.random() * 2 - 1) * b.h.x * 0.95; fz = b.c.z + (Math.random() * 1.4 - 1) * b.h.z; fy = b.c.y + b.h.y + e; }   // it spills over the top
+      else if (py <= px && py <= pz) fy = b.c.y + Math.sign(dy || 1) * (b.h.y + e);
+      else if (px <= pz) fx = b.c.x + Math.sign(dx || 1) * (b.h.x + e);
+      else fz = b.c.z + Math.sign(dz || 1) * (b.h.z + e);
+      const pa = d.pg.attributes, j = d.pnext; d.pnext = (d.pnext + 1) % d.pn;
+      pa.position.array[j * 3] = fx; pa.position.array[j * 3 + 1] = fy; pa.position.array[j * 3 + 2] = fz;
+      pa.aSz.array[j] = (0.034 + Math.random() * 0.05) * k; pa.aR.array[j] = Math.random(); pa.aB.array[j] = GS.t;
+      pa.position.needsUpdate = pa.aSz.needsUpdate = pa.aR.needsUpdate = pa.aB.needsUpdate = true; }
+    return Math.random() < 0.88;
+  }
+  return false;
+}
+// the coil + nozzle + supply hose of the overlay in place of the production hose reel (while the nozzle is out)
+function skShow(on) {
+  const d = GS.skd, r = V.models[GS.key]; if (!r || !r.skOverlay) return;
+  const n = r.production.lods.size; if (d.shown === on && d.lodN === n) return; d.shown = on; d.lodN = n;
+  r.skOverlay.visible = on;
+  r.production.root.traverse(o => { if (o.isMesh && !o.userData.pvOverlay && SK_PROD.test(o.name)) o.visible = !on; });
+  if (V.renderer.shadowMap) V.renderer.shadowMap.needsUpdate = true;
+}
+function skStep(dt, on, t, fire) {
+  const d = GS.skd; d.fire = fire;
+  skShow(on || GS.rigs.some(R => R.liftL > 0.001));
+  if (d.stack !== on) { d.stack = on; for (const o of [d.pallet, d.crates, d.pile]) if (o) o.visible = on; if (V.renderer.shadowMap) V.renderer.shadowMap.needsUpdate = true; }
+  if (!on) { for (const S of [d.smoke, d.steam]) { S.life.fill(99); S.pts.visible = false; } GS.fire.visible = false; GS.glow.material.opacity = 0; GS.light.intensity = 0; return; }
+  const k = GS.k || 1, cam = V.camera.position, hit = GS.openAt ? GS.openAt[0] : Infinity, sys = d.sys;
+  GS.fire.quaternion.copy(d.q); GS.fire.updateMatrixWorld(true);
+  let any = false;
+  GS.fire.userData.cards.forEach((m, j) => { const u = m.userData, a = rlEase((t - 0.8 - u.ph) / 1.4) * (1 - rlEase((t - hit - 0.45 - u.out * 2.8) / 1.5)), fl = 0.8 + 0.2 * Math.sin(t * (15 + j) + j * 2.3);
+    m.material.uniforms.uTime.value = t; m.material.uniforms.uAmt.value = a * fl; m.visible = a > 0.01; any = any || m.visible;
+    m.getWorldPosition(_skW); m.rotation.y = Math.atan2(cam.x - _skW.x, cam.z - _skW.z) - d.yaw; });
+  GS.fire.visible = any;
+  const flick = 0.82 + 0.18 * Math.sin(t * 17) * Math.sin(t * 5.3);
+  GS.glow.material.opacity = fire * 0.5 * flick; GS.glow.scale.setScalar(k * (1.5 + 0.9 * fire));
+  GS.light.intensity = fire * 34 * (0.85 + 0.15 * Math.sin(t * 11));
+  // the stack: the scorch spreads from the seat of the fire until the mist gets there; it chars; it darkens wet
+  const U = d.U, tH = Math.min(t, hit + 0.6);
+  U.uTime.value = t; U.uSpread.value = 0.1 + 1.4 * rlEase((tH - 0.8) / 4.6); U.uChar.value = rlEase((t - 1.2) / 4.5); U.uHeat.value = fire; U.uWet.value = rlEase((t - hit - 0.2) / 2.2);
+  d.pile.material.uniforms.uTime.value = t;
+  const sc = V.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(V.camera.fov) / 2));
+  // smoke: a thick column while it burns, a thin wisp for a few seconds after
+  d.smoke.mat.uniforms.uGlow.value = fire;
+  d.smoke.acc += (COARSE ? 34 : 72) * Math.max(fire, t > 1.2 ? 0.12 * (1 - rlEase((t - hit - 3) / 3)) : 0) * dt;
+  { const n = Math.floor(d.smoke.acc); d.smoke.acc -= n;
+    rlEmit(d.smoke, n, i => { const S = d.smoke, w = sys.localToWorld(_skW.set(d.home.x + (Math.random() - 0.5) * 0.9, d.stackH + 0.35 + Math.random() * 0.4, d.home.z + (Math.random() - 0.5) * 0.6));
+      S.pos[i * 3] = w.x; S.pos[i * 3 + 1] = w.y; S.pos[i * 3 + 2] = w.z;
+      S.vel[i * 3] = (Math.random() - 0.5) * 0.08 * k; S.vel[i * 3 + 1] = (0.5 + Math.random() * 0.3) * k; S.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.08 * k; S.life[i] = 0; S.max[i] = 2.4 + Math.random() * 1.4; }); }
+  // steam: off the hot stack once the mist is on it
+  const heat = t > hit ? Math.max(fire, 0.6 * (1 - rlEase((t - hit) / 5))) : 0;
+  d.steam.acc += (COARSE ? 22 : 46) * heat * dt;
+  { const n = Math.floor(d.steam.acc); d.steam.acc -= n;
+    rlEmit(d.steam, n, i => { const S = d.steam, w = sys.localToWorld(_skW.set(d.home.x + (Math.random() - 0.5) * 1.0, Math.random() * d.stackH, d.home.z - 0.42 + Math.random() * 0.3));
+      S.pos[i * 3] = w.x; S.pos[i * 3 + 1] = w.y; S.pos[i * 3 + 2] = w.z;
+      S.vel[i * 3] = (Math.random() - 0.5) * 0.1 * k; S.vel[i * 3 + 1] = (0.18 + Math.random() * 0.2) * k; S.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.1 * k; S.life[i] = 0; S.max[i] = 1.4 + Math.random(); }); }
+  for (const S of [d.smoke, d.steam]) { S.mat.uniforms.uScale.value = sc; S.mat.uniforms.uTime.value = t; }
+  d.pile.material.uniforms.uScale.value = sc;
+  gsStepSteam(d.smoke, dt, d.bb, GS.H, 0.3, 0.45); gsStepSteam(d.steam, dt, d.bb, GS.H, 0.28, 0.9);
+}
+function skDispose() {
+  const d = GS.skd; GS.skd = null; if (!d) return;
+  const r = V.models[GS.key];
+  if (r && r.skOverlay) { r.skOverlay.visible = false; r.production.root.traverse(o => { if (o.isMesh && !o.userData.pvOverlay && SK_PROD.test(o.name)) o.visible = true; }); }
+  for (const S of [d.smoke, d.steam]) { V.scene.remove(S.pts); S.pts.geometry.dispose(); S.mat.dispose(); }
+  if (d.pile) { d.sys.remove(d.pile); d.pg.dispose(); d.pile.material.dispose(); }
+  for (const o of [d.pallet, d.crates]) if (o) o.visible = true;   // (the overlay itself is hidden)
+  if (V.renderer.shadowMap) V.renderer.shadowMap.needsUpdate = true;
+}
 function gsBuildMist(tips, span, o = {}) {
   const nz = tips.length, per = Math.round((o.per || 1300) * (COARSE ? 0.36 : 1)), count = per * nz;   // Phase 143 (owner: "faster and more spray")   // the container is a quarter of the VSS truck: finer droplets, more of them
   const LIFE = o.life || 0.45, REACH = (o.reach || 0.19) * span, speed0 = REACH / LIFE * (o.drag ? 1 + 0.55 * o.drag * LIFE : 1), SPREAD = Math.tan(THREE.MathUtils.degToRad(o.spread || 15));   // (with air drag the droplets leave faster)
@@ -3979,6 +4188,7 @@ function gsStepMist(M, dt, openAt, t, b, shutAt = Infinity) {
     if (M.drag) { const dg = Math.exp(-M.drag * dt * (M.splashed[i] ? 3 : 1)); vel[i * 3] *= dg; vel[i * 3 + 1] *= dg; vel[i * 3 + 2] *= dg; }   // Phase 155: air drag - the cone slows and billows as it opens
     let x = positions[i * 3] + vel[i * 3] * dt, y = positions[i * 3 + 1] + vel[i * 3 + 1] * dt, z = positions[i * 3 + 2] + vel[i * 3 + 2] * dt;
     if (GS.tire && !M.splashed[i] && exTireHit(M, i, x, y, z)) { life[i] = max[i]; positions[i * 3 + 1] = -1e4; continue; }   // Phase 155: it lands on the tyre
+    if (GS.skd && !M.splashed[i] && skHit(M, i, x, y, z)) { life[i] = max[i]; positions[i * 3 + 1] = -1e4; continue; }   // Phase 156: on the burning stack
     const P = GS.plinth, deckY = GS.openAir && P && (x < P.min.x || x > P.max.x || z < P.min.z || z > P.max.z) ? GS.groundY : GS.floorY;   // off the plinth it falls to the ground
     if (y <= deckY + 0.004 * GS.H) { if (Math.random() < 0.5) gsFoamStamp(x, z, 0.035, M.foamK); life[i] = max[i]; positions[i * 3 + 1] = -1e4; continue; }   // a droplet reaching the deck wets it
     const lv = la === 0 ? x : z, tp = (M.tips || GS.tips)[k];
@@ -4011,7 +4221,7 @@ function gsFoamStep(dt, rooms, on) {
   for (let i = 0; i < a.length; i++) { a[i] *= dry; f[i] = Math.min(1, f[i] * pop + grow * Math.min(1, a[i] * 1.6)); const w = Math.min(255, a[i] * 255) | 0, fo = Math.min(255, f[i] * 255) | 0; F.data[i * 4] = fo; F.data[i * 4 + 1] = w; any |= w | fo; }
   F.tex.needsUpdate = true;
   // (Phase 155: the Foam Mist's foam lies on the floor - the pair shows the foam sheet as well)
-  for (const sh of F.sheets) { sh.visible = !!any && !(GS.wg && !GS.rF && sh !== F.sheets[0]); if (sh.material.uniforms) { sh.material.uniforms.uAmt.value = 1; sh.material.uniforms.uTime.value = GS.t; } }
+  for (const sh of F.sheets) { sh.visible = !!any && !(GS.wg && !GS.rF && !GS.sk && sh !== F.sheets[0]); if (sh.material.uniforms) { sh.material.uniforms.uAmt.value = 1; sh.material.uniforms.uTime.value = GS.t; } }
 }
 function gsDispose() {
   if (GS.minD0 != null && V) { V.controls.minDistance = GS.minD0; GS.minD0 = null; }
@@ -4024,6 +4234,7 @@ function gsDispose() {
     if (R.pin && R.pinP0) { R.pin.position.copy(R.pinP0); R.pin.quaternion.copy(R.pinQ0); R.pin.updateMatrixWorld(true); }   // Phase 153
     if (R.lever && R.levQ0) { R.lever.quaternion.copy(R.levQ0); R.lever.updateMatrixWorld(true); } }
   if (GS.tire && V) exTireDispose();
+  if (GS.skd && V) skDispose();
   { const r0 = V && V.models && GS.key && V.models[GS.key]; if (r0) for (const rc of [...(r0.allRig || []), ...(r0.truckMeshes || [])]) if (rc.gsMat0) { rc.mat = rc.gsMat0; delete rc.gsMat0; } }
   for (const o of GS.pipes) if (o.userData.gsMat0) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => m.dispose()); o.material = o.userData.gsMat0; delete o.userData.gsMat0; }
   for (const o of GS.ctx) { if (o.userData.gsGhost) { o.remove(o.userData.gsGhost); delete o.userData.gsGhost; }
@@ -4041,7 +4252,7 @@ function gsDispose() {
     fire: null, glow: null, flash: null, vflash: null, light: null, mist: null, cloud: null, cam0: null, camTo: null, camFrom: null, camK: 0, ghost: null, ghost2: null, shellK: 0, waveT: 0, cast: false, openAt: null,
     wg: false, hand: null, handSpray: null, hoseExit: null, tail: null, tube: null, liftL: 0, lift: -1, handP0: null, handQ0: null,
     ext: false, lever: null, leverSq: null, pin: null, route: null, pinL: 0, levL: 0, extKey: -1, sw: 0, restPts: null, restCurve: null, pathL: 1, pinP0: null, levQ0: null,
-    rigs: [], rF: null, tire: null, tires: null, exHeld: null, exHot: null, exLat: null, tireDims: null, foamJet: null, vessels: null, exMode: GS.exMode || 'both' });
+    rigs: [], rF: null, tire: null, tires: null, exHeld: null, exHot: null, exLat: null, tireDims: null, foamJet: null, vessels: null, exMode: GS.exMode || 'both', sk: false, skd: null, skFire: null });
 }
 // the activation's camera: the open side of the container, a little above, the whole length in frame
 function gsCamTarget() {
@@ -4052,7 +4263,7 @@ function gsCamTarget() {
     const c = bc.clone().lerp(GS.fireP, 0.6); c.y = GS.floorY + 0.4 * GS.H;
     const span = bc.distanceTo(new THREE.Vector3(GS.fireP.x, bc.y, GS.fireP.z)) + 0.6 * k + 0.35 * GS.L;
     const d = Math.max(span * 0.56 / Math.tan(fov / 2) / Math.max(0.6, Math.min(1.6, V.camera.aspect)), (GS.H * 0.68) / Math.tan(fov / 2));
-    const dir = GS.rF ? sd.clone().multiplyScalar(0.5).addScaledVector(fw, 0.87).normalize() : sd.clone().multiplyScalar(0.9).addScaledVector(fw, 0.42).normalize();   // (Phase 155: both nozzles and the tyre - from the front three-quarter)
+    const dir = GS.rF ? sd.clone().multiplyScalar(0.5).addScaledVector(fw, 0.87).normalize() : GS.sk ? sd.clone().multiplyScalar(0.9).addScaledVector(fw, -0.32).normalize() : sd.clone().multiplyScalar(0.9).addScaledVector(fw, 0.42).normalize();   // (Phase 156: the Skiddy from its own side - the stack's sprayed face toward us)   // (Phase 155: both nozzles and the tyre - from the front three-quarter)
     // fit on screen: the unit, the gun in its spray pose and the fire, centred in the canvas and filling ~half its width
     const cam = V.camera.clone(), pts = GS.wgPts.map(v => v.clone());   // the unit's real silhouette (sampled vertices), not its box corners
     pts.push(GS.fireP.clone(), GS.fireP.clone().add(new THREE.Vector3(0, GS.fireH, 0)), GS.tips[0].p.clone(), GS.fireP.clone().addScaledVector(fw, 0.3 * k));   // (+ where the spray runs past the fire)
@@ -4066,7 +4277,7 @@ function gsCamTarget() {
     if (st && cr.width > 0 && cr.height > 0) { const sr = st.getBoundingClientRect(), X = x => (x - cr.left) / cr.width * 2 - 1, Y = y => 1 - (y - cr.top) / cr.height * 2;
       const ph = sr.width < 600, mx = ph ? 0.08 : 0.05;   // (a phone: the caption sits at the top of the stage)
       zx0 = X(sr.left + mx * sr.width); zx1 = X(sr.right - mx * sr.width); zy1 = Y(Math.max(sr.top, cr.top) + (ph ? 0.17 : 0.05) * sr.height); zy0 = Y(sr.bottom - (ph ? (GS.rF ? 0.41 : 0.31) : 0.26) * sr.height); }   // (Phase 155c: a phone - the Water / Foam / Both choice sits over the stage's foot too)
-    let p = c.clone().addScaledVector(dir, d).add(new THREE.Vector3(0, d * (GS.rF ? 0.42 : 0.26), 0)), t = c.clone();   // (Phase 155c: the pair from the front, a little higher - the two tyres side by side before them)
+    let p = c.clone().addScaledVector(dir, d).add(new THREE.Vector3(0, d * (GS.rF ? 0.42 : GS.sk ? 0.34 : 0.26), 0)), t = c.clone();   // (Phase 155c: the pair from the front, a little higher - the two tyres side by side before them)
     for (let it = 0; it < 6; it++) {
       cam.position.copy(p); cam.lookAt(t); cam.updateMatrixWorld(true); let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
       for (const q of pts) { const v = q.clone().project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
@@ -4151,7 +4362,7 @@ function updateGenset(dt) {
     if (on && GS.rF && (o.userData.gsFoam ? GS.rF.off : GS.off)) ap = 0;   // (the one not chosen stays dark)
     for (const m of ms) { const u = m.userData.gsU; if (!u) continue; u.uGsSrc.value.copy(o.userData.gsSrc || GS.src); u.uGsR.value = Rp - off; u.uGsW.value = (GS.ext ? 0.06 : 0.05) * GS.L; u.uGsAmt.value = so ? 0 : ap; u.uGsFill.value = so ? 0 : fill; } }
   // the fire: from 1.2 s, full by 2.8 s; knocked down by the mist from ~5.3 s, out by ~7 s
-  const fire = on ? (GS.rF ? exFireMax(t) : GS.wg ? rlEase((t - 0.8) / 1.4) * (1 - rlEase((t - 5.0) / 1.8)) : rlEase((t - 1.2) / 1.6) * (1 - rlEase((t - 5.3) / 1.7))) : 0, flick = 0.82 + 0.18 * Math.sin(t * 19) * Math.sin(t * 6.1);
+  const fire = on ? (GS.rF ? exFireMax(t) : GS.skd ? skFireT(t) : GS.wg ? rlEase((t - 0.8) / 1.4) * (1 - rlEase((t - 5.0) / 1.8)) : rlEase((t - 1.2) / 1.6) * (1 - rlEase((t - 5.3) / 1.7))) : 0, flick = 0.82 + 0.18 * Math.sin(t * 19) * Math.sin(t * 6.1);
   GS.fire.visible = fire > 0.01;
   GS.fire.quaternion.setFromAxisAngle(_rlY, Math.atan2(V.camera.position.x - GS.fireP.x, V.camera.position.z - GS.fireP.z));
   for (const m of GS.fire.userData.cards) { m.material.uniforms.uTime.value = t; m.material.uniforms.uAmt.value = fire * (0.75 + 0.25 * flick); }
@@ -4162,20 +4373,21 @@ function updateGenset(dt) {
   const vf = on ? Math.max(0, 1 - Math.abs(t - (GS.wg ? 3.95 : 3.7)) / 0.3) : 0; GS.vflash.material.opacity = vf * 0.8; GS.vflash.scale.setScalar(H * (0.08 + 0.25 * vf));
   // the mist: a jet out of each nozzle once the front reaches it, and the cloud that fills the container
   if (GS.wg) gsWgHand(dt, on, t);
+  if (GS.skd) skStep(dt, on, t, fire);
   const M = GS.mist, Cl = GS.cloud, sc = V.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(V.camera.fov) / 2));
   M.pts.material.uniforms.uScale.value = sc; Cl.mat.uniforms.uScale.value = sc; Cl.mat.uniforms.uTime.value = t;
-  if (GS.tire) {   // Phase 155: the v2 sprays' screen-space streaks, lit by the flames
-    const ca = V.camera.aspect, vh = V.renderer.domElement.height, fp = (GS.exHot ? GS.exHot.home : GS.fireP).clone(); fp.y += (GS.tire.h + 0.15) * (GS.k || 1);   // (Phase 155c: lit by the tyre that burns)
-    for (const P of [M, GS.foamJet]) { const u = P.pts.material.uniforms; u.uScale.value = sc; u.uAspect.value = ca; u.uViewH.value = vh; u.uFire.value = fire; u.uFireP.value.copy(fp); u.uFireR.value = 0.32 * (GS.k || 1); } }
+  if (GS.tire || GS.skd) {   // Phase 155: the v2 sprays' screen-space streaks, lit by the flames
+    const ca = V.camera.aspect, vh = V.renderer.domElement.height, fp = (GS.exHot ? GS.exHot.home : GS.fireP).clone(); fp.y += ((GS.tire ? GS.tire.h : GS.skd.stackH * 0.6) + 0.15) * (GS.k || 1);   // (Phase 155c: lit by the tyre that burns; Phase 156: the stack)
+    for (const P of [M, GS.foamJet]) { if (!P) continue; const u = P.pts.material.uniforms; u.uScale.value = sc; u.uAspect.value = ca; u.uViewH.value = vh; u.uFire.value = fire; u.uFireP.value.copy(fp); u.uFireR.value = 0.32 * (GS.k || 1); } }
   if (!on) { M.life.fill(99); M.pts.visible = false; Cl.life.fill(99); Cl.pts.visible = false; if (GS.foam && GS.foam.sheets[0].visible) gsFoamStep(dt, [], false); if (GS.tire) exStep(dt, false, t); return; }
   // the VSS spray cone out of every nozzle, each from the moment the agent front reaches it
   if (!GS.openAt) GS.openAt = GS.tips.map(tp => tO + tp.t0);
   if (GS.rF) { gsStepMist(M, dt, [GS.openAt[0]], t, GS.mistBox, GS.rigs[0].stop); gsStepMist(GS.foamJet, dt, [GS.openAt[1]], t, GS.mistBox, GS.rF.stop); }   // Phase 155: the mist keeps cooling after the foam stops
-  else gsStepMist(M, dt, GS.openAt, t, GS.mistBox, GS.wg ? 7.6 : Infinity);   // Phase 152b: the hand gun lets go once the fire is out
+  else gsStepMist(M, dt, GS.openAt, t, GS.mistBox, GS.sk ? SK_STOP : GS.wg ? 7.6 : Infinity);   // Phase 152b: the hand gun lets go once the fire is out
   // the rooms fill (owner: "the container must fill with mist"): puffs born all through each room that has an open nozzle,
   // floor to roof, drifting slowly - the haze thickens over ~10 s until the room is white
   const rooms = []; for (let k = 0; k < GS.tips.length; k++) if (t > GS.openAt[k]) { const tp = GS.tips[k]; if (!rooms.some(r => Math.abs(r[0] - tp.lo) < 1e-4)) rooms.push([tp.lo, tp.hi]); }
-  if (rooms.length && !(GS.wg && t > 7.6)) {
+  if (rooms.length && !(GS.wg && t > (GS.sk ? SK_STOP : 7.6))) {
     const fr = Cl.n / (GS.openAir ? 3 : GS.conv ? 4 : GS.wg ? 9 : 11);   // Phase 145 (owner: "sodra dit spuit moet dit vinniger vol spray word"): the transformer fills in ~3 s
     Cl.acc += fr * dt; const n = Math.floor(Cl.acc); Cl.acc -= n; const b = GS.mistBox, la = GS.la;
     rlEmit(Cl, n, i => {
@@ -4196,7 +4408,7 @@ function updateGenset(dt) {
   gsStepSteam(Cl, dt, GS.mistBox, H, -0.02, 0.8);
   gsFoamStep(dt, rooms, true);
   if (GS.tire) exStep(dt, on, t);
-  Cl.mat.uniforms.uOpacity.value = GS.wg ? (GS.ext ? 0.045 : 0.07) * rlEase((t - 4.4) / 1.5) * (1 - rlEase((t - 7.2) / 2.2)) : (GS.openAir ? 0.2 : GS.conv ? 0.24 : 0.36) * rlEase((t - (GS.openAir ? 3.7 : GS.conv ? 3.8 : 4.2)) / (GS.openAir ? 2.5 : GS.conv ? 3 : 10));   // builds over ~10 s to a full room (outdoors: a denser cloud within ~2.5 s of the first jets)
+  Cl.mat.uniforms.uOpacity.value = GS.wg ? (GS.ext ? 0.045 : 0.07) * rlEase((t - 4.4) / 1.5) * (1 - rlEase((t - (GS.sk ? SK_STOP - 0.4 : 7.2)) / 2.2)) : (GS.openAir ? 0.2 : GS.conv ? 0.24 : 0.36) * rlEase((t - (GS.openAir ? 3.7 : GS.conv ? 3.8 : 4.2)) / (GS.openAir ? 2.5 : GS.conv ? 3 : 10));   // builds over ~10 s to a full room (outdoors: a denser cloud within ~2.5 s of the first jets)
 }
 function renderFrame(withAO = true) {
   const ps = V.aoTargets && V.pr.postSettings();
@@ -5109,17 +5321,19 @@ varying vec3 vRoomP; uniform vec3 uGlow; uniform float uR, uH, uRin, uHalfArc; u
   setGensetSystem(on) { if (!V || !gsSetup()) return false; GS.sysOn = !!on; GS.waveT = 0; lastInteract = performance.now(); return GS.sysOn; },
   getGensetSystem() { return GS.sysOn; },
   setGenset(on) {
+    if (V && SK_RE.test(V.url || '') && !(V.models[V.url] && V.models[V.url].skOverlay)) { GS.skWant = !!on; return false; }   // Phase 156: the Skiddy's overlay is still loading - it starts when it lands
     if (!V || !gsSetup()) return false;
     const was = GS.on; GS.on = !!on; GS.t = 0; lastInteract = performance.now();
     if (GS.mist) { GS.mist.life.fill(99); GS.mist.pts.visible = false; }
     if (GS.cloud) { GS.cloud.life.fill(99); GS.cloud.acc = 0; GS.cloud.pts.visible = false; }
     if (GS.foam && on) { GS.foam.a.fill(0); GS.foam.f.fill(0); GS.foam.sheets.forEach(sh => { sh.visible = false; }); }   // a replay starts on a dry deck
     if (GS.tire) exTireReset();   // Phase 155: a replay starts from a cold, clean tyre on its spot
+    if (GS.skd) skReset();   // Phase 156: a fresh stack
     if (GS.on && GS.wg) gsWgPlace();   // Phase 152b: the floor may have moved (the drawer's wall foot vs the showcase)
     if (GS.on && !was) { GS.cam0 = { p: V.camera.position.clone(), t: V.controls.target.clone() };
       if (GS.conv && GS.minD0 == null) { GS.minD0 = V.controls.minDistance; V.controls.minDistance = 0.2; }   // Phase 146: the head-end close-up sits inside the whole-conveyor orbit limit
       gsCamTarget();
-      if (GS.ext && GS.camTo && GS.maxD0 == null) { const dn = GS.camTo.p.distanceTo(GS.camTo.t) * 1.05; if (dn > V.controls.maxDistance) { GS.maxD0 = V.controls.maxDistance; V.controls.maxDistance = dn; } } }   // Phase 153: a phone needs the pair AND the fire 0.8 m out - further back than the orbit limit
+      if ((GS.ext || GS.sk) && GS.camTo && GS.maxD0 == null) { const dn = GS.camTo.p.distanceTo(GS.camTo.t) * 1.05; if (dn > V.controls.maxDistance) { GS.maxD0 = V.controls.maxDistance; V.controls.maxDistance = dn; } } }   // Phase 153: a phone needs the pair AND the fire 0.8 m out - further back than the orbit limit
     if (!GS.on && was && GS.cam0) { GS.camFrom = { p: V.camera.position.clone(), t: V.controls.target.clone() }; GS.camTo = GS.cam0; GS.camK = 0; GS.cam0 = null; }
     return GS.on;
   },

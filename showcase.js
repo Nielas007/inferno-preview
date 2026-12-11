@@ -514,6 +514,13 @@ function init(root) {
       if (view === 'system') { const on = !(L.view === 'system' && DV.getGensetSystem()); DV.setGenset(false); rlCaptions(false); DV.setGensetSystem(on); setActive(on ? 'system' : null); L.view = on ? 'system' : null; return; }
       gsOff(); if (DV.getMode && DV.getMode() !== view && (view === 'full' || view === 'cutaway')) DV.setMode(view); else if (view === 'full') DV.resetView(); L.view = view; return;   // Phase 152b: the Wall Guards' T-ROTOR cutaway
     }
+    // Phase 156 (owner: "skiddy het ook n activation knoppie nodig?"): the Skiddy's Activate runs the hand-nozzle sequence (nozzle off the
+    // reel, a burning pallet); its System view and T-ROTOR® cutaway stay the production asset's own
+    if (/skiddy/.test(items[cur].card.dataset.productGlb || '') && DV.setGenset) {
+      if (view === 'activate') { if (DV.getMode && DV.getMode() !== 'full') DV.setMode('full', { keepView: true });
+        const on = !(L.view === 'activate' && (DV.getGenset() || L.skWant)); L.skWant = on; DV.setGensetSystem(false); DV.setGenset(on); setActive(on ? 'activate' : null); L.view = on ? 'activate' : null; rlCaptions(on, 'sk'); return; }
+      if (L.view === 'activate' || DV.getGenset()) { L.skWant = false; gsOff(); }
+    }
     if (/riteline/.test(items[cur].card.dataset.productGlb || '') && DV.setRiteline) {   // Phase 127: the Riteline's own sequence
       if (view === 'activate') { const on = !(L.view === 'activate' && DV.getRiteline()); DV.setRiteline(on); setActive(on ? 'activate' : null); L.view = on ? 'activate' : null; rlCaptions(on); return; }
       DV.setRiteline(false); rlCaptions(false);
@@ -561,6 +568,10 @@ function init(root) {
   const EXF_STEPS = [[0, '01', 'Foam Mist on standby — charged and ready'], [0.8, '02', 'A tyre catches fire in front of it'],
     [1.45, '03', 'Foam Mist — pull the pin, aim at the tyre'], [3.65, '04', 'T-ROTOR® foam mist — a foam blanket smothers the flames'],
     [7.2, '05', 'Fire out — the blanket seals the tyre against re-ignition'], [10.4, '06', 'Cool and sealed — drag the tyre to pick it up']];
+  // Phase 156: the Skiddy - the nozzle off the reel onto a burning pallet of boxes
+  const SK_STEPS = [[0, '01', 'Skiddy on standby — 230 L charged, hose on the reel'], [0.8, '02', 'A pallet of boxes catches fire'],
+    [2.2, '03', 'Nozzle off the reel — the hose pays out'], [3.9, '04', 'Open the nozzle — T-ROTOR® foam mist at the base of the fire'],
+    [6.6, '05', 'Knocked down — the foam blanket smothers the stack'], [9.4, '06', 'Fire out — sealed under foam against re-ignition']];
   const EX_MODES = [['water', 'Water<span class="showcase__exmode-x"> Mist</span>'], ['foam', 'Foam<span class="showcase__exmode-x"> Mist</span>'], ['both', 'Both']];
   const exModeEl = document.createElement('div'); exModeEl.className = 'showcase__exmode'; exModeEl.setAttribute('role', 'radiogroup'); exModeEl.setAttribute('aria-label', 'Activate with');
   const exModeNow = () => { const DV = window.DrawerViewer; return (DV && DV.getGensetMode && DV.getGensetMode()) || 'both'; };
@@ -571,7 +582,7 @@ function init(root) {
     if (!b || b.classList.contains('is-on') || !DV || !DV.setGensetMode) return;
     DV.setGensetMode(b.dataset.mode); DV.setGensetSystem(false); DV.setGenset(true); setActive('activate'); L.view = 'activate'; rlCaptions(true, 'ex'); });
   ['pointerdown', 'touchstart', 'mousedown'].forEach(ev => exModeEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));   // (not a drag on the stage behind it)
-  const GS_SEQ = /^(gs|tr|cv|wg|ex)$/;
+  const GS_SEQ = /^(gs|tr|cv|wg|ex|sk)$/;
   const gsOff = () => { const DV = window.DrawerViewer; if (DV && DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } if (GS_SEQ.test(L.seq || '')) rlCaptions(false); };
   const rlCap = document.createElement('div'); rlCap.className = 'showcase__rlcap'; rlCap.setAttribute('aria-live', 'polite');
   let rlRaf = 0, rlLast = '';
@@ -584,7 +595,7 @@ function init(root) {
   function rlCaptions(on, seq = 'rl') {
     cancelAnimationFrame(rlRaf); rlLast = ''; root.classList.toggle('is-riteline', !!on); L.seq = on ? seq : null;
     const exM = seq === 'ex' ? exModeNow() : null, EXS = exM === 'water' ? EXW_STEPS : exM === 'foam' ? EXF_STEPS : EX_STEPS;   // Phase 155b
-    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'wg' ? WG_STEPS : seq === 'ex' ? EXS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = GS_SEQ.test(seq) ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
+    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'wg' ? WG_STEPS : seq === 'ex' ? EXS : seq === 'sk' ? SK_STEPS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = GS_SEQ.test(seq) ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
     root.classList.toggle('is-exmode', !!on && seq === 'ex');
     if (on && seq === 'ex') { exModeSync(); if (!exModeEl.isConnected) stage.appendChild(exModeEl); }
     if (!on) { rlCap.classList.remove('is-on'); return; }

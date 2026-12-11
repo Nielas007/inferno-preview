@@ -175,7 +175,8 @@
     "full": true,
     "system": true,
     "gun": false,
-    "cutaway": true
+    "cutaway": true,
+    "genset": true
    },
    "systemContext": "ghost"
   },

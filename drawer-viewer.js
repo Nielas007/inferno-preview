@@ -2590,6 +2590,7 @@ function frame() {
       showGhosts(r, GHOST.amt > 0.004);
       if (GHOST.mat) GHOST.mat.uniforms.uAmount.value = GHOST.amt;
     } }
+  updateSystemGlow();   // Phase 154
   // Production Cutaway (Phase 67): entering it fetches the cut geometry once; the host cylinder eases out (its own materials)
   // while the pre-cut one is shown in its place, and back on leaving. Nothing else on the product changes.
   { const r = V.models && V.models[V.url], a = r && r.production;
@@ -2669,7 +2670,7 @@ function frame() {
   const rA = V.models && V.models[V.url], camMoved = !near(PWR.cam, V.camera.matrixWorld, 2e-5) || !near(PWR.proj, V.camera.projectionMatrix, 1e-5);
   const settling = Math.abs(cutTarget - cutAmt) > 1e-3 || Math.abs(truckTarget - truckAmt) > 1e-3 || Math.abs(dimTarget - dimAmt) > 1e-3
     || Math.abs(gunDimTarget - gunDimAmt) > 1e-3 || (GHOST.amt > 0.004 && GHOST.amt < 0.996) || (PCUT.amt > 0 && PCUT.amt < 1);
-  const fx = (spray && spray.points.visible) || systemOn || WET.max > 0.002 || (RL.key && (RL.on || RL.t > 0 || !!RL.camTo)) || (GS.key && (GS.on || GS.sysOn || GS.sys > 0 || !!GS.camTo)) || now < DIS.wetUntil || DIS.on > 0.01 || (mode === 'gun' && !!prodGunRig()) || PGUN.yaw !== 0 || PGUN.pitch !== 0;
+  const fx = (spray && spray.points.visible) || systemOn || WET.max > 0.002 || (RL.key && (RL.on || RL.t > 0 || !!RL.camTo)) || (GS.key && (GS.on || GS.sysOn || GS.sys > 0 || !!GS.camTo)) || now < DIS.wetUntil || DIS.on > 0.01 || (mode === 'gun' && !!prodGunRig()) || PGUN.yaw !== 0 || PGUN.pitch !== 0 || SG.on;   // (Phase 154: the System glow pulse)
   const key = `${V.url}|${mode}|${rA && rA.production ? rA.production.activeLOD : ''}|${V.loaded}`;
   const dirty = camMoved || settling || fx || key !== PWR.key || V.renderer.shadowMap.needsUpdate || now - PWR.lastInput < 1200;
   if (dirty) { PWR.tail = 12; PWR.why = [camMoved && 'cam', settling && 'settle', fx && 'fx', key !== PWR.key && 'key', V.renderer.shadowMap.needsUpdate && 'shadow', now - PWR.lastInput < 1200 && 'input'].filter(Boolean).join(','); }
@@ -4050,7 +4051,7 @@ function pickNear(clientX, clientY, { targets = null, names = null } = {}) {
 // The overlays share the source meshes' geometry (no extra memory), cast no shadow, are skipped by the shadow policy,
 // picking and the product roles (pvOverlay), and stay out of AO (transparent, opacity < 1). Declared per product in
 // its configuration (viewer.presentation.systemContext: 'ghost' | 'hidden'; default 'ghost').
-const GHOST_STYLE = { color: [0.5, 0.54, 0.6], face: 0.008, edge: 0.22 };   // chosen by comparison (report §4): context without haze
+const GHOST_STYLE = { color: [0.55, 0.6, 0.68], face: 0.025, edge: 0.42 };   // Phase 154 (owner: "all view system moet soos daai glow effect doen wat die conveyor doen"): the GS glass of the conveyor/genset (was 0.5/0.54/0.6, face 0.008, edge 0.22)
 const GHOST = { mat: null, amt: 0 };
 const PRESENTATION = Object.create(null);    // url -> { modes, systemContext } from the product configuration
 function ghostMaterial() {
@@ -4085,6 +4086,52 @@ function syncGhosts(r) {
 function showGhosts(r, on) {
   if (!r.ghosts || r.ghostsOn === on) return;
   r.ghostsOn = on; for (const g of r.ghosts.values()) g.visible = on;
+}
+// Phase 154: the production products' System view gets the conveyor's agent front - a glow band that runs out of the cylinders
+// through the manifold, supply hose, reel and hose (world distance from the cylinder tops), a slow pulse for as long as the System
+// view is on. An additive overlay on the pipe meshes of every loaded level of detail (pvOverlay: no shadow, no picking, no AO);
+// the source materials are never touched.
+const SG = { url: null, lod: null, mat: null, ov: new Map(), src: new THREE.Vector3(), Lp: 1, amt: 0, t: 0, last: 0, on: false };
+const SG_PIPE = /^LOD\d+_(SupplyHose|Manifold|HoseNozzle|Pipes|ValveBlocks)/, SG_CYL = /^LOD\d+_Cylinders?\d*$/;
+function sgMaterial() {
+  if (SG.mat) return SG.mat;
+  SG.mat = new THREE.ShaderMaterial({
+    uniforms: { uSrc: { value: SG.src }, uR: { value: -1 }, uW: { value: 0.1 }, uAmt: { value: 0 } },
+    vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: 'uniform vec3 uSrc; uniform float uR, uW, uAmt; varying vec3 vW; void main() { float x = (distance(vW, uSrc) - uR) / uW; float b = exp(-x * x) * uAmt; if (b < 0.004) discard; gl_FragColor = vec4(vec3(1.0, 0.3, 0.1) * b * 1.5 + vec3(1.0, 0.62, 0.36) * b * b * 0.35, 1.0); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  SG.mat.name = 'pv_system_glow';
+  return SG.mat;
+}
+function sgSync(r) {
+  const a = r.production, live = new Set(), cb = new THREE.Box3(), mine = n => SG_PIPE.test(n.name) || (n.parent && SG_PIPE.test(n.parent.name));
+  a.root.updateMatrixWorld(true);
+  a.root.traverse(n => {
+    if (!n.isMesh || n.userData.pvOverlay) return;
+    if ((SG_CYL.test(n.name) || n.parent && SG_CYL.test(n.parent.name)) && n.visible && (!n.parent || n.parent.visible)) cb.expandByObject(n);
+    if (!mine(n)) return; live.add(n); if (SG.ov.has(n)) return;
+    const g = new THREE.Mesh(n.geometry, sgMaterial()); g.name = 'pv_sysglow'; g.userData.pvOverlay = true; g.raycast = () => {};
+    g.castShadow = false; g.receiveShadow = false; g.renderOrder = 5; g.visible = SG.on; n.add(g); SG.ov.set(n, g); });
+  for (const [m, g] of SG.ov) if (!live.has(m)) { if (g.parent) g.parent.remove(g); SG.ov.delete(m); }
+  if (!cb.isEmpty()) { cb.getCenter(SG.src); SG.src.y = cb.max.y; }
+  // the pulse runs as far as the furthest pipe end (the reel, the cannon)
+  let far = 0; const v = new THREE.Vector3(), pb = new THREE.Box3();
+  for (const m of SG.ov.keys()) { if (!m.visible || (m.parent && !m.parent.visible)) continue; pb.setFromObject(m);
+    for (let i = 0; i < 8; i++) { v.set(i & 1 ? pb.max.x : pb.min.x, i & 2 ? pb.max.y : pb.min.y, i & 4 ? pb.max.z : pb.min.z); far = Math.max(far, v.distanceTo(SG.src)); } }
+  SG.Lp = far > 0 ? far : 1;
+}
+function updateSystemGlow() {
+  const now = performance.now(), dt = SG.last ? Math.min(0.05, (now - SG.last) / 1000) : 0; SG.last = now;
+  const r = V.models && V.models[V.url], a = r && r.production;
+  const want = a && mode === 'system' && truckTarget === 1 && !DIS.solid ? 1 : 0;   // (Activate on the VSS keeps the truck solid: its own discharge)
+  if (SG.url !== V.url) { for (const g of SG.ov.values()) if (g.parent) g.parent.remove(g); SG.ov.clear(); SG.url = V.url; SG.lod = null; SG.amt = 0; SG.on = false; }
+  SG.amt += (want - SG.amt) * Math.min(1, dt * 4); if (!want && SG.amt < 0.004) SG.amt = 0;
+  const on = SG.amt > 0;
+  if (on && a && SG.lod !== a.activeLOD) { sgSync(r); SG.lod = a.activeLOD; }
+  if (on !== SG.on) { SG.on = on; for (const g of SG.ov.values()) g.visible = on; if (on) SG.t = 0; }
+  if (!on) return;
+  SG.t += dt; const u = SG.mat.uniforms, W = Math.max(0.05 * SG.Lp, 0.04);
+  u.uR.value = ((SG.t % 3.2) / 2.6) * (SG.Lp + 2 * W) - W; u.uW.value = W; u.uAmt.value = SG.amt;   // the whole route in ~2.6 s, then again
 }
 
 // Highlight: an overlay of only the selected features' triangles (own compact geometry, read through the attribute API

@@ -507,8 +507,8 @@ function init(root) {
   }
   function apply(view) {
     const DV = window.DrawerViewer, vss = /vss/.test(items[cur].card.dataset.productGlb || '');
-    if (/genset|transformer-lss|conveyor-lss|wallguard/.test(items[cur].card.dataset.productGlb || '') && DV.setGenset) {   // Phase 136: the genset's own System view + sequence (Phase 142: + the transformer, Phase 146: + the conveyor, Phase 152b: + the Wall Guards)
-      const gl = items[cur].card.dataset.productGlb || '', seq = /transformer-lss/.test(gl) ? 'tr' : /conveyor-lss/.test(gl) ? 'cv' : /wallguard/.test(gl) ? 'wg' : 'gs';
+    if (/genset|transformer-lss|conveyor-lss|wallguard|extinguishers-6l/.test(items[cur].card.dataset.productGlb || '') && DV.setGenset) {   // Phase 136: the genset's own System view + sequence (Phase 142: + the transformer, Phase 146: + the conveyor, Phase 152b: + the Wall Guards)
+      const gl = items[cur].card.dataset.productGlb || '', seq = /transformer-lss/.test(gl) ? 'tr' : /conveyor-lss/.test(gl) ? 'cv' : /wallguard/.test(gl) ? 'wg' : /extinguishers-6l/.test(gl) ? 'ex' : 'gs';   // Phase 153: + the 6L pair
       if ((view === 'activate' || view === 'system') && DV.getMode && DV.getMode() !== 'full') DV.setMode('full', { keepView: true });   // Phase 152b: out of the cutaway first - the cylinder whole again
       if (view === 'activate') { const on = !(L.view === 'activate' && DV.getGenset()); DV.setGensetSystem(false); DV.setGenset(on); setActive(on ? 'activate' : null); L.view = on ? 'activate' : null; rlCaptions(on, seq); return; }
       if (view === 'system') { const on = !(L.view === 'system' && DV.getGensetSystem()); DV.setGenset(false); rlCaptions(false); DV.setGensetSystem(on); setActive(on ? 'system' : null); L.view = on ? 'system' : null; return; }
@@ -545,7 +545,10 @@ function init(root) {
   // Phase 152b: the Wall Guards - the hand gun, no detection line
   const WG_STEPS = [[0, '01', 'Wall Guard on standby — charged and ready'], [0.8, '02', 'A fire starts on the floor in front of it'], [2.2, '03', 'Lift the gun — the hose pays out off the reel'],
     [3.9, '04', 'Squeeze — T-ROTOR® foam mist straight at the fire'], [6.4, '05', 'Fire out — knocked down from a safe distance']];
-  const GS_SEQ = /^(gs|tr|cv|wg)$/;
+  // Phase 153: the 6L pair - the Water Mist, by the PASS steps
+  const EX_STEPS = [[0, '01', 'Water Mist on standby — charged and ready'], [0.8, '02', 'A fire starts on the floor in front of it'], [1.45, '03', 'Pull — the safety pin comes out'],
+    [2.2, '04', 'Aim — the hose off its clip, at the base of the fire'], [3.65, '05', 'Squeeze and sweep — T-ROTOR® water mist onto the fire'], [6.4, '06', 'Fire out — no thermal shock, ~100% evaporation']];
+  const GS_SEQ = /^(gs|tr|cv|wg|ex)$/;
   const gsOff = () => { const DV = window.DrawerViewer; if (DV && DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } if (GS_SEQ.test(L.seq || '')) rlCaptions(false); };
   const rlCap = document.createElement('div'); rlCap.className = 'showcase__rlcap'; rlCap.setAttribute('aria-live', 'polite');
   let rlRaf = 0, rlLast = '';
@@ -557,7 +560,7 @@ function init(root) {
     DV.setRiteline(true); setActive('activate'); L.view = 'activate'; rlCaptions(true); });
   function rlCaptions(on, seq = 'rl') {
     cancelAnimationFrame(rlRaf); rlLast = ''; root.classList.toggle('is-riteline', !!on); L.seq = on ? seq : null;
-    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'wg' ? WG_STEPS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = GS_SEQ.test(seq) ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
+    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'wg' ? WG_STEPS : seq === 'ex' ? EX_STEPS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = GS_SEQ.test(seq) ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
     if (!on) { rlCap.classList.remove('is-on'); return; }
     if (!rlCap.isConnected) stage.appendChild(rlCap);
     if (!rlReplay.isConnected) stage.appendChild(rlReplay);

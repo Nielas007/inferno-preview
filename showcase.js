@@ -545,9 +545,12 @@ function init(root) {
   // Phase 152b: the Wall Guards - the hand gun, no detection line
   const WG_STEPS = [[0, '01', 'Wall Guard on standby — charged and ready'], [0.8, '02', 'A fire starts on the floor in front of it'], [2.2, '03', 'Lift the gun — the hose pays out off the reel'],
     [3.9, '04', 'Squeeze — T-ROTOR® foam mist straight at the fire'], [6.4, '05', 'Fire out — knocked down from a safe distance']];
-  // Phase 153: the 6L pair - the Water Mist, by the PASS steps
-  const EX_STEPS = [[0, '01', 'Water Mist on standby — charged and ready'], [0.8, '02', 'A fire starts on the floor in front of it'], [1.45, '03', 'Pull — the safety pin comes out'],
-    [2.2, '04', 'Aim — the hose off its clip, at the base of the fire'], [3.65, '05', 'Squeeze and sweep — T-ROTOR® water mist onto the fire'], [6.4, '06', 'Fire out — no thermal shock, ~100% evaporation']];
+  // Phase 153: the 6L pair, by the PASS steps. Phase 155 (owner: "ons moet altwee kan doen" + "die vuur n tire ... kan jy die tire optel
+  // ... cool ook die tire"): both cylinders on one burning tyre - water mist + foam, the tyre cooled until it can be picked up
+  const EX_STEPS = [[0, '01', 'Water Mist + Foam Mist on standby — charged and ready'], [0.8, '02', 'A tyre catches fire in front of them'], [1.45, '03', 'Pull — both safety pins come out'],
+    [2.2, '04', 'Aim — both hoses off their clips, at the base of the fire'], [3.65, '05', 'Squeeze and sweep — T-ROTOR® water mist and foam onto the tyre'],
+    [6.4, '06', 'Fire out — foam blankets the tyre, the mist keeps cooling it'], [7.9, '07', 'Cooled fast — T-ROTOR® mist takes the heat out, no re-ignition'],
+    [9.4, '08', 'Cool to the touch — drag the tyre to pick it up']];
   const GS_SEQ = /^(gs|tr|cv|wg|ex)$/;
   const gsOff = () => { const DV = window.DrawerViewer; if (DV && DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } if (GS_SEQ.test(L.seq || '')) rlCaptions(false); };
   const rlCap = document.createElement('div'); rlCap.className = 'showcase__rlcap'; rlCap.setAttribute('aria-live', 'polite');

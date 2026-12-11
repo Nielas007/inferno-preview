@@ -5273,3 +5273,14 @@ html.has-scrolled .hero__cue { opacity: 0; transform: translate(-50%, 10px); poi
   .showcase__next { bottom: 64px; font-size: 12px; padding: 8px 12px 8px 14px; }
   .showcase .showcase__act-short .showcase__act-no { min-width: 15px; height: 15px; margin-right: 5px; font-size: 9px; }
 }
+
+/* ═ Phase 155b — the 6L pair (owner: "mens kan kies wat jy wil activate"): what puts the tyre out - Water Mist, Foam Mist or Both in
+   turn. The vehicle picker's segmented pill, at the head of the stage while the activation runs. ═ */
+.showcase__exmode { position: absolute; z-index: 6; left: 50%; top: 10px; transform: translate(-50%, -6px); display: flex; align-items: center; gap: 12px; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity 320ms ease, transform 320ms ease; }
+.showcase.has-3d.is-exmode .showcase__exmode { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+@media (max-width: 900px) {   /* a phone: the caption holds the top - the choice sits on the row above Rewatch / Next, short names */
+  .showcase__exmode { top: auto; bottom: 110px; gap: 10px; transform: translate(-50%, 6px); }
+  .showcase__exmode .showcase__vehicle-opt { padding: 7px 13px; }
+  .showcase__exmode-x { display: none; }
+}

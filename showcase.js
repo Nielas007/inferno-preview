@@ -547,10 +547,30 @@ function init(root) {
     [3.9, '04', 'Squeeze — T-ROTOR® foam mist straight at the fire'], [6.4, '05', 'Fire out — knocked down from a safe distance']];
   // Phase 153: the 6L pair, by the PASS steps. Phase 155 (owner: "ons moet altwee kan doen" + "die vuur n tire ... kan jy die tire optel
   // ... cool ook die tire"): both cylinders on one burning tyre - water mist + foam, the tyre cooled until it can be picked up
-  const EX_STEPS = [[0, '01', 'Water Mist + Foam Mist on standby — charged and ready'], [0.8, '02', 'A tyre catches fire in front of them'], [1.45, '03', 'Pull — both safety pins come out'],
-    [2.2, '04', 'Aim — both hoses off their clips, at the base of the fire'], [3.65, '05', 'Squeeze and sweep — T-ROTOR® water mist and foam onto the tyre'],
-    [6.4, '06', 'Fire out — foam blankets the tyre, the mist keeps cooling it'], [7.9, '07', 'Cooled fast — T-ROTOR® mist takes the heat out, no re-ignition'],
-    [9.4, '08', 'Cool to the touch — drag the tyre to pick it up']];
+  // Phase 155b (owner: "water en foam mist moet jy separate spuit nie gelyk nie om die verskil te wys"): the mist first, then the foam
+  // Phase 155c (owner: "die foam moet ook sy separate fire he"): a tyre in front of each - the mist puts out the first, then the second catches for the foam
+  const EX_STEPS = [[0, '01', 'Water Mist + Foam Mist on standby — a tyre in front of each'], [0.8, '02', 'The first tyre catches fire'],
+    [1.45, '03', 'Water Mist — pull the pin, aim at the base of the fire'], [3.65, '04', 'T-ROTOR® water mist knocks the flames down and cools the tyre'],
+    [6.1, '05', 'First fire out — now the second tyre catches'], [7.4, '06', 'Foam Mist — pull the pin, aim at the second tyre'],
+    [8.7, '07', 'T-ROTOR® foam mist — a foam blanket smothers the flames'], [12.0, '08', 'Fire out — the blanket seals the tyre against re-ignition'],
+    [15.4, '09', 'Both cool — drag a tyre to pick it up']];
+  // Phase 155b (owner: "mens kan kies wat jy wil activate"): the visitor picks what puts the tyre out - each on its own, or both in turn
+  const EXW_STEPS = [[0, '01', 'Water Mist on standby — charged and ready'], [0.8, '02', 'A tyre catches fire in front of it'],
+    [1.45, '03', 'Water Mist — pull the pin, aim at the base of the fire'], [3.65, '04', 'T-ROTOR® water mist knocks the flames down'],
+    [6.3, '05', 'Fire out — the mist keeps cooling the tyre, ~100% evaporation'], [8.9, '06', 'Cool to the touch — drag the tyre to pick it up']];
+  const EXF_STEPS = [[0, '01', 'Foam Mist on standby — charged and ready'], [0.8, '02', 'A tyre catches fire in front of it'],
+    [1.45, '03', 'Foam Mist — pull the pin, aim at the tyre'], [3.65, '04', 'T-ROTOR® foam mist — a foam blanket smothers the flames'],
+    [7.2, '05', 'Fire out — the blanket seals the tyre against re-ignition'], [10.4, '06', 'Cool and sealed — drag the tyre to pick it up']];
+  const EX_MODES = [['water', 'Water<span class="showcase__exmode-x"> Mist</span>'], ['foam', 'Foam<span class="showcase__exmode-x"> Mist</span>'], ['both', 'Both']];
+  const exModeEl = document.createElement('div'); exModeEl.className = 'showcase__exmode'; exModeEl.setAttribute('role', 'radiogroup'); exModeEl.setAttribute('aria-label', 'Activate with');
+  const exModeNow = () => { const DV = window.DrawerViewer; return (DV && DV.getGensetMode && DV.getGensetMode()) || 'both'; };
+  function exModeSync() { const m = exModeNow();
+    exModeEl.innerHTML = '<span class="showcase__vehicle-label">Activate</span><span class="showcase__vehicle-opts">' + EX_MODES.map(([id, lab]) =>
+      `<button type="button" role="radio" aria-checked="${id === m}" class="showcase__vehicle-opt${id === m ? ' is-on' : ''}" data-mode="${id}">${lab}</button>`).join('') + '</span>'; }
+  exModeEl.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('.showcase__vehicle-opt'), DV = window.DrawerViewer;
+    if (!b || b.classList.contains('is-on') || !DV || !DV.setGensetMode) return;
+    DV.setGensetMode(b.dataset.mode); DV.setGensetSystem(false); DV.setGenset(true); setActive('activate'); L.view = 'activate'; rlCaptions(true, 'ex'); });
+  ['pointerdown', 'touchstart', 'mousedown'].forEach(ev => exModeEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));   // (not a drag on the stage behind it)
   const GS_SEQ = /^(gs|tr|cv|wg|ex)$/;
   const gsOff = () => { const DV = window.DrawerViewer; if (DV && DV.setGenset) { DV.setGenset(false); DV.setGensetSystem(false); } if (GS_SEQ.test(L.seq || '')) rlCaptions(false); };
   const rlCap = document.createElement('div'); rlCap.className = 'showcase__rlcap'; rlCap.setAttribute('aria-live', 'polite');
@@ -563,7 +583,10 @@ function init(root) {
     DV.setRiteline(true); setActive('activate'); L.view = 'activate'; rlCaptions(true); });
   function rlCaptions(on, seq = 'rl') {
     cancelAnimationFrame(rlRaf); rlLast = ''; root.classList.toggle('is-riteline', !!on); L.seq = on ? seq : null;
-    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'wg' ? WG_STEPS : seq === 'ex' ? EX_STEPS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = GS_SEQ.test(seq) ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
+    const exM = seq === 'ex' ? exModeNow() : null, EXS = exM === 'water' ? EXW_STEPS : exM === 'foam' ? EXF_STEPS : EX_STEPS;   // Phase 155b
+    const STEPS = seq === 'tr' ? TR_STEPS : seq === 'cv' ? CV_STEPS : seq === 'wg' ? WG_STEPS : seq === 'ex' ? EXS : seq === 'gs' ? GS_STEPS : RL_STEPS, getT = GS_SEQ.test(seq) ? 'getGensetT' : 'getRitelineT';   // the text steps back while the panel opens over it
+    root.classList.toggle('is-exmode', !!on && seq === 'ex');
+    if (on && seq === 'ex') { exModeSync(); if (!exModeEl.isConnected) stage.appendChild(exModeEl); }
     if (!on) { rlCap.classList.remove('is-on'); return; }
     if (!rlCap.isConnected) stage.appendChild(rlCap);
     if (!rlReplay.isConnected) stage.appendChild(rlReplay);

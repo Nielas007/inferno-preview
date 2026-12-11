@@ -3258,7 +3258,7 @@ function gsSetup() {
   if (GS.ext) {   // Phase 153: each pipe's own start + offset along the route, so the front runs dip tube -> valve -> hose in order
     const sysN = GS.route.parent, kk = sysN.matrixWorld.getMaxScaleOnAxis();
     for (const [nm, v] of Object.entries(GS.route.userData.routes || {})) { const m = g.getObjectByName(nm); if (!m) continue;
-      m.traverse(x => { if (!x.isMesh) return; x.userData.gsSrc = sysN.localToWorld(new THREE.Vector3(v[0], v[1], v[2])); x.userData.gsOff = v[3] * kk; x.userData.gsSysOnly = !GS.rF && /(_1|_F)$/.test(nm); }); }   // (Phase 155: the Foam Mist runs too)
+      m.traverse(x => { if (!x.isMesh) return; x.userData.gsSrc = sysN.localToWorld(new THREE.Vector3(v[0], v[1], v[2])); x.userData.gsOff = v[3] * kk; x.userData.gsSysOnly = !GS.rF && /(_1|_F)$/.test(nm); x.userData.gsFoam = /(_1|_F)$/.test(nm); }); }   // (Phase 155: the Foam Mist runs too)
     GS.pathL = (GS.route.userData.len || 1) * kk; }
   const sz = GS.box.getSize(new THREE.Vector3()), c = GS.box.getCenter(new THREE.Vector3()); GS.H = sz.y; GS.L = Math.max(sz.x, sz.z);
   GS.shortAx = sz.x < sz.z ? 'x' : 'z';
@@ -3461,7 +3461,10 @@ function gsRigInit(R) {
     R.pinP0 = R.pin.position.clone(); R.pinQ0 = R.pin.quaternion.clone(); R.pinOut = new THREE.Vector3(...(R.pin.userData.out || [-1, 0, 0])).normalize();
     R.pinL = 0; R.levL = 0; R.extKey = -1; R.sw = 0; R.ch = null; R.chMove = 0;
     // Phase 155: the Foam Mist a beat behind the Water Mist; the foam stops once the fire is out, the mist keeps cooling the tyre
-    R.dl = R.foam ? 0.18 : 0; R.stop = GS.rF ? (R.foam ? 7.4 : 9.0) : 7.6; R.swP = R.foam ? 1.1 : 0; }
+    // Phase 155b (owner: "water en foam mist moet jy separate spuit nie gelyk nie om die verskil te wys"): the Water Mist first
+    // (knock-down + cooling, 4.5-7.0 s), then the Foam Mist on its own (the blanket that seals the tyre, 9.4-12.0 s)
+    R.dl = R.foam ? 4.9 : 0; R.stop = GS.rF ? (R.foam ? 12.0 : 7.0) : 7.6; R.swP = R.foam ? 1.1 : 0; R.off = false; }
+  if (GS.rF) exApplyMode();
 }
 // the floor the visitor sees (the drawer: the wall's foot; the showcase: under the unit) - the fire stands on it and the gun aims at it
 function gsWgPlace() {
@@ -3479,13 +3482,19 @@ function gsWgPlace() {
   if (GS.rF) exTirePlace();
   GS.openAt = null;
 }
+// Phase 155b (owner: "mens kan kies wat jy wil activate"): Both (the mist, then the foam) / the Water Mist alone / the Foam Mist alone
+function exApplyMode() {
+  const W = GS, F = GS.rF, m = GS.exMode || 'both'; if (!F) return;
+  W.off = m === 'foam'; F.off = m === 'water';
+  W.dl = 0; W.stop = m === 'water' ? 8.6 : 7.6; F.dl = m === 'foam' ? 0 : 5.0; F.stop = m === 'foam' ? 8.6 : 13.6;   // (Phase 155c: both - the foam on its own tyre, from ~9.5 s)
+}
 function gsRigPlace(R, fy) {
   const sys = R.hand.parent, tp = GS.tips[R.ti || 0];
   // the spray pose (reel frame): the export's, never lower than hip height; the barrel turned onto the fire
   const fl = sys.worldToLocal(new THREE.Vector3(0, fy, 0)).y, P1 = R.handSpray.position.clone(); P1.y = Math.max(P1.y, fl + (GS.ext ? 0.3 : 0.62));   // (the 6L: chest-high for a 0.6 m cylinder)
   let tgt = sys.worldToLocal(GS.fireP.clone()).add(new THREE.Vector3(0, GS.ext ? 0.06 : 0.12, 0));
   if (GS.rF) {   // Phase 155: the near top of the tyre - the base of its flames (the foam lobs a little higher: it arcs down onto it)
-    const c = sys.worldToLocal(GS.fireP.clone()), toS = new THREE.Vector3(P1.x - c.x, 0, P1.z - c.z).normalize();
+    const c = sys.worldToLocal(exTireHome(R.ti || 0)), toS = new THREE.Vector3(P1.x - c.x, 0, P1.z - c.z).normalize();   // (Phase 155c: each at its own tyre)
     tgt = c.addScaledVector(toS, R.foam ? 0.02 : 0.1).add(new THREE.Vector3(0, GS.tireDims[2] + (R.foam ? 0.13 : -0.01), 0)); }
   const len = R.tipL.length(), b0 = R.tipL.clone().normalize().applyQuaternion(R.handQ0);
   let aim = tgt.clone().sub(P1).normalize();
@@ -3499,12 +3508,13 @@ function gsRigPlace(R, fy) {
     const rd = d.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize(), t = rd.y < -1e-4 ? (fy - tp.p.y) / rd.y : 0;
     tp.rays.push({ dir: rd, d: t > 0 ? t : 1e9, n: t > 0 ? new THREE.Vector3(0, 1, 0) : null }); }
   R.rays0 = tp.rays.map(r => r.dir.clone());
-  [tp.lo, tp.hi] = GS.room(tp.p.getComponent(GS.la)); tp.t0 = GS.ext ? GS.pathL / (GS.speed * 2.6) + (R.dl || 0) : 0.25;   // the hose is charged: it sprays as the trigger is squeezed (the 6L: once the agent has run up the dip tube and along the hose)
+  [tp.lo, tp.hi] = GS.room(tp.p.getComponent(GS.la)); tp.t0 = R.off ? Infinity : GS.ext ? GS.pathL / (GS.speed * 2.6) + (R.dl || 0) : 0.25;   // the hose is charged: it sprays as the trigger is squeezed (the 6L: once the agent has run up the dip tube and along the hose)
 }
 // the gun out of its holder (on: 2.2 s - 3.7 s) and back (off: ~1 s); the live hose follows it out of the roller guide
 function gsWgHand(dt, on, t) { for (const R of GS.rigs) gsRigHand(R, dt, on, t); }
 const _exA = new THREE.Vector3(), _exB = new THREE.Vector3(), _exC = new THREE.Vector3();
 function gsRigHand(R, dt, on, t) {
+  if (R.off) on = false;   // (Phase 155b: the one not chosen stays on its clip)
   const t0 = 2.2 + (R.dl || 0);
   R.liftL = on && !(GS.rF && t > R.stop + 1.0) ? Math.min(1, Math.max(0, (t - t0) / 1.5)) : Math.max(0, R.liftL - dt / 1.1);   // (Phase 155: the pair - the nozzles back on their clips after the spray)
   let sw = 0;
@@ -3653,7 +3663,24 @@ const TIRE_GLSL = `
     float crack = smoothstep(0.6, 0.8, n), up = 0.25 + 0.75 * smoothstep(0.0, 0.8, vTN.y), fl = 0.85 + 0.15 * sin(uTime * 7.0 + n * 12.0);
     vec3 c = mix(vec3(1.0, 0.15, 0.02), vec3(1.0, 0.5, 0.12), smoothstep(0.6, 0.9, n)); float h = uHeat * (1.0 - tFoamK());
     return c * (crack * 3.4 * h * h + 0.22 * h * h * h) * up * fl; }`;
+// Phase 155c (owner: "die foam moet ook sy separate fire he, nie spuit na die ander ene dood gespuit is nie"): a tyre in front of each
+// extinguisher - the Water Mist's (0) and the Foam Mist's (1), each with its own flames, smoke, steam, readout and pick-up
+const EX_TGAP = 0.33;   // half the distance between the two tyres' centres (m): 0.58 m tyres, ~8 cm apart
+const exUse = T => { const m = GS.exMode || 'both'; return m === 'both' || m === T.kind; };
+function exTireHome(i, out = new THREE.Vector3()) {
+  out.copy(GS.fireP); if (!GS.rF || !GS.handP0 || !GS.rF.handP0) return out;
+  const W = GS.hand.parent.localToWorld(GS.handP0.clone()), F = GS.rF.hand.parent.localToWorld(GS.rF.handP0.clone()), bc = GS.box.getCenter(new THREE.Vector3());
+  const fw = new THREE.Vector3(GS.fireP.x - bc.x, 0, GS.fireP.z - bc.z).normalize(), u = new THREE.Vector3(W.x - F.x, 0, W.z - F.z);
+  u.addScaledVector(fw, -u.dot(fw)); if (u.lengthSq() < 1e-10) return out; u.normalize();
+  GS.exLat = u.clone();   // (Water Mist's side +)
+  return out.addScaledVector(u, (i ? -1 : 1) * EX_TGAP * (GS.k || 1));
+}
 function exTireBuild() {
+  GS.tires = [0, 1].map(i => exTireMake(i)); GS.tire = GS.tires[0];
+  exTireReset();
+  exTirePointers();
+}
+function exTireMake(i) {
   const k = GS.k || 1, [ro, ri, ht] = GS.tireDims || [0.29, 0.195, 0.18];
   // the cross-section, revolved: the outer casing bead -> tread -> bead, the bead toes, the liner back down inside (a loose tyre is hollow)
   const r0 = ri + 0.01, a = ro - r0, yc = ht / 2, b = ht / 2, n = 3.2, P = [];
@@ -3694,14 +3721,19 @@ function exTireBuild() {
   const rc = document.createElement('canvas'); rc.width = 512; rc.height = 160; const rt = new THREE.CanvasTexture(rc); rt.colorSpace = THREE.SRGBColorSpace;
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: rt, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })); tag.scale.set(0.38, 0.119, 1); tag.renderOrder = 12; g.add(tag);
   // the flames: a ring of them round the tread, two tall ones over the middle (each card turns to the camera on its own)
-  GS.fire.userData.cards.forEach(m => { GS.fire.remove(m); m.geometry.dispose(); m.material.dispose(); });
-  GS.fire.userData.cards = [];
+  let fg = GS.fire, glow = GS.glow, light = GS.light;
+  if (i) { fg = new THREE.Group(); fg.userData.cards = []; V.scene.add(fg);   // (the Foam Mist's tyre: its own fire, glow and light)
+    glow = new THREE.Sprite(GS.glow.material.clone()); glow.renderOrder = GS.glow.renderOrder; V.scene.add(glow);
+    light = new THREE.PointLight(0xff6a24, 0, GS.light.distance, 2); V.scene.add(light); }
+  fg.userData.cards.forEach(m => { fg.remove(m); m.geometry.dispose(); m.material.dispose(); });
+  fg.userData.cards = [];
   const card = (x, z, w, hh, seed, ph) => { const m = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uSeed: { value: seed }, uAmt: { value: 0 } }, vertexShader: FIRE_VS, fragmentShader: FIRE_FS,
       defines: { OCT: COARSE ? 3 : 5 }, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const cg = new THREE.PlaneGeometry(w, hh); cg.translate(0, hh / 2 - 0.03, 0); const me = new THREE.Mesh(cg, m); me.position.set(x, ht - 0.02, z); me.renderOrder = 9; me.userData.ph = ph; GS.fire.add(me); GS.fire.userData.cards.push(me); };
-  for (let j = 0; j < 6; j++) { const an = j / 6 * Math.PI * 2 + 0.35, rr = (ri + ro) / 2 + 0.01; card(Math.sin(an) * rr, Math.cos(an) * rr, 0.3, 0.3 + 0.08 * ((j * 7) % 3), 3.1 + j * 1.73, j / 6); }
-  card(0.0, 0.0, 0.5, 0.78, 1.3, 0.25); card(0.07, -0.05, 0.4, 0.62, 2.2, 0.5); card(-0.08, 0.06, 0.36, 0.56, 5.7, 0.7);
-  GS.fire.scale.setScalar(k); GS.fireH = 0.7 * k;
+    const cg = new THREE.PlaneGeometry(w, hh); cg.translate(0, hh / 2 - 0.03, 0); const me = new THREE.Mesh(cg, m); me.position.set(x, ht - 0.02, z); me.renderOrder = 9; me.userData.ph = ph; fg.add(me); fg.userData.cards.push(me); };
+  const sd = i * 4.7;
+  for (let j = 0; j < 6; j++) { const an = j / 6 * Math.PI * 2 + 0.35 + i * 0.5, rr = (ri + ro) / 2 + 0.01; card(Math.sin(an) * rr, Math.cos(an) * rr, 0.3, 0.3 + 0.08 * ((j * 7 + i) % 3), 3.1 + j * 1.73 + sd, j / 6); }
+  card(0.0, 0.0, 0.5, 0.78, 1.3 + sd, 0.25); card(0.07, -0.05, 0.4, 0.62, 2.2 + sd, 0.5); card(-0.08, 0.06, 0.36, 0.56, 5.7 + sd, 0.7);
+  fg.scale.setScalar(k); GS.fireH = 0.7 * k;
   // smoke while it burns; steam off it while it cools; a soft fog along the mist cone
   const smoke = rlSteam(COARSE ? 240 : 520, 0.17 * k, 0.46, true);
   smoke.mat.uniforms.uGlow = { value: 0 };
@@ -3710,35 +3742,39 @@ function exTireBuild() {
   smoke.mat.blending = THREE.NormalBlending;
   const white = S => { S.mat.fragmentShader = S.mat.fragmentShader.replace('vec3 c = mix(vec3(0.86, 0.89, 0.93), vec3(1.0), wisp * 0.5 + 0.35);', 'vec3 c = mix(vec3(1.25, 1.3, 1.36), vec3(1.7), wisp * 0.5 + 0.3);'); return S; };
   const steam = white(rlSteam(COARSE ? 260 : 560, 0.085 * k, 0.13, true)), fog = white(rlSteam(COARSE ? 200 : 420, 0.05 * k, 0.06, true));
-  const home = GS.fireP.clone();
-  GS.tire = { g, mesh, U, ro, ri, h: ht, pile, pg, pn, pnext: 0, ring, tag, rc, rt, rv: null, smoke, steam, fog, home, p: home.clone(), tgt: home.clone(), y: 0, vy: 0, tilt: 0, tiltAx: new THREE.Vector3(1, 0, 0),
-    held: false, grabbed: false, avail: false, temp: 21, foamV: 0, foamIn: 0, wetIn: 0, carryH: 0.32 };
-  exTireReset();
-  exTirePointers();
+  const home = exTireHome(i);
+  return { i, kind: i ? 'foam' : 'water', fire: fg, glow, light, g, mesh, U, ro, ri, h: ht, pile, pg, pn, pnext: 0, ring, tag, rc, rt, rv: null, smoke, steam, fog, home, p: home.clone(), tgt: home.clone(),
+    y: 0, vy: 0, tilt: 0, tiltAx: new THREE.Vector3(1, 0, 0), held: false, grabbed: false, avail: false, temp: 21, foamV: 0, foamIn: 0, wetIn: 0, carryH: 0.32, ign: 0.8, hit: Infinity, fa: 0 };
 }
 function exTirePlace() {
-  const T = GS.tire; if (!T) return;
-  T.home.copy(GS.fireP); T.home.y = GS.floorY; if (!T.grabbed) { T.p.copy(T.home); T.tgt.copy(T.home); }
-  T.g.position.set(T.p.x, GS.floorY + T.y, T.p.z);
-  GS.fire.position.copy(T.home); GS.fire.position.y = GS.floorY;
+  for (const T of GS.tires || []) {
+    exTireHome(T.i, T.home); T.home.y = GS.floorY; if (!T.grabbed) { T.p.copy(T.home); T.tgt.copy(T.home); }
+    T.g.position.set(T.p.x, GS.floorY + T.y, T.p.z);
+    T.fire.position.copy(T.home); T.fire.position.y = GS.floorY;
+    T.glow.position.copy(T.home).add(new THREE.Vector3(0, 0.3 * GS.fireH, 0)); T.light.position.copy(T.home).add(new THREE.Vector3(0, 0.7 * GS.fireH, 0)); }
 }
 function exTireReset() {
-  const T = GS.tire; if (!T) return;
-  T.p.copy(T.home); T.tgt.copy(T.home); T.y = 0; T.vy = 0; T.tilt = 0; T.held = false; T.grabbed = false; T.avail = false; T.temp = 21; T.foamV = 0; T.foamIn = 0; T.wetIn = 0;
-  T.g.position.set(T.home.x, GS.floorY, T.home.z); T.g.quaternion.identity();
-  Object.assign(T, { pnext: 0 }); const pa = T.pg.attributes.position; pa.array.fill(-1e4); pa.needsUpdate = true;
-  T.U.uHeat.value = 0; T.U.uChar.value = 0; T.U.uFoam.value = 0; T.U.uWet.value = 0;
-  for (const S of [T.smoke, T.steam, T.fog]) { S.life.fill(99); S.acc = 0; S.pts.visible = false; }
+  for (const T of GS.tires || []) {
+    T.p.copy(T.home); T.tgt.copy(T.home); T.y = 0; T.vy = 0; T.tilt = 0; T.held = false; T.grabbed = false; T.avail = false; T.temp = 21; T.foamV = 0; T.foamIn = 0; T.wetIn = 0; T.rv = null; T.tagY = null; T.fa = 0;
+    T.g.position.set(T.home.x, GS.floorY, T.home.z); T.g.quaternion.identity();
+    T.pnext = 0; const pa = T.pg.attributes.position; pa.array.fill(-1e4); pa.needsUpdate = true;
+    T.U.uHeat.value = 0; T.U.uChar.value = 0; T.U.uFoam.value = 0; T.U.uWet.value = 0;
+    for (const S of [T.smoke, T.steam, T.fog]) { S.life.fill(99); S.acc = 0; S.pts.visible = false; } }
+  GS.exHeld = null;
   if (GS.foamJet) { GS.foamJet.life.fill(99); GS.foamJet.pts.visible = false; }
   if (V && V.controls && !POV.on) V.controls.enabled = true;
   if (V && V.renderer) V.renderer.domElement.style.cursor = '';
 }
-// a droplet / a blob of foam meets the tyre (its world position): the foam sticks, the mist wets it - and flashes to steam while it is hot
+// a droplet / a blob of foam meets a tyre (its world position): the foam sticks, the mist wets it - and flashes to steam while it is hot
 function exTireHit(M, i, x, y, z) {
-  const T = GS.tire, k = GS.k || 1; if (!T.g.visible || T.y > 0.002 * k || T.grabbed) return false;
-  const ly = (y - GS.floorY) / k; if (ly > T.h + 0.008 || ly < 0) return false;
+  for (const T of GS.tires) { const r = exTireHit1(T, M, x, y, z); if (r !== null) return r; }
+  return false;
+}
+function exTireHit1(T, M, x, y, z) {
+  const k = GS.k || 1; if (!T.g.visible || T.y > 0.002 * k || T.grabbed) return null;
+  const ly = (y - GS.floorY) / k; if (ly > T.h + 0.008 || ly < 0) return null;
   const dx = (x - T.p.x) / k, dz = (z - T.p.z) / k, r = Math.hypot(dx, dz);
-  if (r > T.ro + 0.004 || r < T.ri - 0.004) return false;
+  if (r > T.ro + 0.004 || r < T.ri - 0.004) return null;
   if (M.foam) { T.foamIn++; const pa = T.pg.attributes, j = T.pnext; T.pnext = (T.pnext + 1) % T.pn; const fill = Math.min(1, T.foamV);
     let px, py, pz;
     if (!(ly > T.h - 0.05 && r < T.ro - 0.004) && Math.random() < 0.75) return true;   // (most of what hits the tread runs off it)
@@ -3769,41 +3805,67 @@ function exRayAt(e) { const cv = V.renderer.domElement, r = cv.getBoundingClient
 function exRayPlane(y) { const o = _exRay.ray.origin, d = _exRay.ray.direction; if (Math.abs(d.y) < 1e-5) return null; const t = (y - o.y) / d.y; return t > 0 ? _exRay.ray.at(t, new THREE.Vector3()) : null; }
 function exTirePointers() {
   const cv = V.renderer.domElement; if (cv.dataset.exTire) return; cv.dataset.exTire = '1';
-  const hit = () => { const T = GS.tire; return T ? _exRay.intersectObject(T.mesh, false)[0] : null; };
+  const hit = () => { let best = null; for (const T of GS.tires || []) { if (!T.avail || !T.g.visible) continue; const h = _exRay.intersectObject(T.mesh, false)[0]; if (h && (!best || h.distance < best.h.distance)) best = { T, h }; } return best; };
   cv.addEventListener('pointerdown', e => {   // (capture: before the orbit controls see it)
-    const T = GS.tire; if (!T || !GS.on || !T.avail || POV.on) return;
-    exRayAt(e); const h = hit(); if (!h) return;
+    if (!GS.tires || !GS.on || POV.on || GS.exHeld) return;
+    exRayAt(e); const b = hit(); if (!b) return; const T = b.T, h = b.h;
     e.stopImmediatePropagation(); e.preventDefault(); V.controls.enabled = false;
-    T.held = true; T.grabbed = true; T.pid = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    T.held = true; T.grabbed = true; T.pid = e.pointerId; GS.exHeld = T; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     const k = GS.k || 1, q = exRayPlane(GS.floorY + T.carryH * k); T.grabOff = q ? new THREE.Vector3(T.p.x - q.x, 0, T.p.z - q.z) : new THREE.Vector3();
     const gd = new THREE.Vector3(h.point.x - T.p.x, 0, h.point.z - T.p.z); if (gd.lengthSq() < 1e-8) gd.set(1, 0, 0); gd.normalize(); T.tiltAx.crossVectors(gd, _rlY).normalize();
     cv.style.cursor = 'grabbing'; lastInteract = performance.now(); }, { capture: true });
   cv.addEventListener('pointermove', e => {
-    const T = GS.tire; if (!T || !GS.on) return;
-    if (T.held && e.pointerId === T.pid) { exRayAt(e); const q = exRayPlane(GS.floorY + T.carryH * (GS.k || 1)); if (q) T.tgt.set(q.x + T.grabOff.x, GS.floorY, q.z + T.grabOff.z); e.stopImmediatePropagation(); lastInteract = performance.now(); return; }
-    if (T.avail && e.pointerType === 'mouse' && !e.buttons) { exRayAt(e); cv.style.cursor = hit() ? 'grab' : ''; } }, { capture: true });
-  const up = e => { const T = GS.tire; if (!T || !T.held || e.pointerId !== T.pid) return; T.held = false; T.tgt.copy(T.p); V.controls.enabled = true; cv.style.cursor = T.avail ? 'grab' : ''; try { cv.releasePointerCapture(e.pointerId); } catch (_) {} };
+    if (!GS.tires || !GS.on) return; const T = GS.exHeld;
+    if (T && T.held && e.pointerId === T.pid) { exRayAt(e); const q = exRayPlane(GS.floorY + T.carryH * (GS.k || 1)); if (q) T.tgt.set(q.x + T.grabOff.x, GS.floorY, q.z + T.grabOff.z); e.stopImmediatePropagation(); lastInteract = performance.now(); return; }
+    if (e.pointerType === 'mouse' && !e.buttons && GS.tires.some(o => o.avail && o.g.visible)) { exRayAt(e); cv.style.cursor = hit() ? 'grab' : ''; } }, { capture: true });
+  const up = e => { const T = GS.exHeld; if (!T || !T.held || e.pointerId !== T.pid) return; T.held = false; GS.exHeld = null; T.tgt.copy(T.p); V.controls.enabled = true; cv.style.cursor = 'grab'; try { cv.releasePointerCapture(e.pointerId); } catch (_) {} };
   cv.addEventListener('pointerup', up, { capture: true }); cv.addEventListener('pointercancel', up, { capture: true });
 }
-// the temperature: up as it catches (480 °C by ~2.8 s), down fast once the mist and the foam reach it (~4.6 s) - cool by ~9 s
-function exTemp(t) { return t < 0.8 ? 21 : t < 4.6 ? 21 + 459 * rlEase((t - 0.8) / 2.0) : 24 + 456 * Math.exp(-(t - 4.6) / 1.2); }
-function exStep(dt, on, t, fire) {
-  const T = GS.tire; if (!T) return;
-  const k = GS.k || 1, cam = V.camera.position;
-  T.g.visible = on; T.tag.visible = on;
-  if (!on) { for (const S of [T.smoke, T.steam, T.fog]) { S.life.fill(99); S.pts.visible = false; } if (GS.foamJet) GS.foamJet.pts.visible = false; return; }
-  const temp = exTemp(t); T.temp = temp;
-  T.U.uHeat.value = Math.min(1, Math.max(0, (temp - 70) / 400)); T.U.uChar.value = rlEase((t - 1.2) / 3.2); T.U.uTime.value = t;
-  T.foamV = Math.min(1, T.foamV + T.foamIn * 0.00045); T.foamIn = 0; T.U.uFoam.value = 0.6 * T.foamV * (1 - 0.45 * rlEase((t - 16) / 14));
-  T.U.uWet.value = Math.min(1, T.U.uWet.value + T.wetIn * 0.0005) * (t > 10 ? Math.exp(-dt * 0.03) : 1); T.wetIn = 0;
+// each tyre's own clock: it catches at T.ign; the agent reaches it at T.hit (its nozzle opening). Both: the Water Mist's tyre from
+// 0.8 s, the Foam Mist's catches at 6.0 s as the first one goes out
+function exTimes(t) {
+  for (const T of GS.tires) { T.ign = T.kind === 'foam' && (GS.exMode || 'both') === 'both' ? 6.0 : 0.8; T.hit = GS.openAt ? GS.openAt[T.i] : Infinity; }
+}
+// the temperature: up as it catches (480 °C ~2 s later), down once the agent reaches it - the mist fast (evaporation), the foam slower (a blanket)
+function exTemp(T, t) {
+  const a = T.ign, c = T.hit + 0.14, tau = T.kind === 'foam' ? 1.6 : 1.1, rise = x => 21 + 459 * rlEase((x - a) / 2.0);
+  if (t < a) return 21; if (t < c) return rise(t);
+  return 24 + (rise(c) - 24) * Math.exp(-(t - c) / tau);
+}
+// how hard it burns: catches over 1.6 s; the mist knocks it down in ~1.8 s, the foam smothers it over ~2.2 s
+function exFireT(T, t) { const fz = T.kind === 'foam'; return exUse(T) ? rlEase((t - T.ign) / 1.6) * (1 - rlEase((t - T.hit - (fz ? 0.54 : 0.34)) / (fz ? 2.2 : 1.8))) : 0; }
+function exFireMax(t) {
+  if (!GS.tires) return 0; exTimes(t); let m = 0; GS.exHot = null;
+  for (const T of GS.tires) { const f = exFireT(T, t); if (f > m) { m = f; GS.exHot = T; } }
+  return m;
+}
+function exStep(dt, on, t) {
+  if (!GS.tires) return;
+  if (!on) { for (const T of GS.tires) { T.g.visible = false; T.tag.visible = false; T.fire.visible = false; T.glow.material.opacity = 0; T.light.intensity = 0;
+      for (const S of [T.smoke, T.steam, T.fog]) { S.life.fill(99); S.pts.visible = false; } }
+    if (GS.foamJet) GS.foamJet.pts.visible = false; return; }
+  exTimes(t);
+  const sc = V.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(V.camera.fov) / 2));
+  for (const T of GS.tires) exStep1(T, dt, t, sc);
+}
+function exStep1(T, dt, t, sc) {
+  const k = GS.k || 1, cam = V.camera.position, use = exUse(T);
+  T.g.visible = use; T.tag.visible = use && t > T.ign - 0.4;
+  if (!use) { T.fire.visible = false; T.glow.material.opacity = 0; T.light.intensity = 0; for (const S of [T.smoke, T.steam, T.fog]) { S.life.fill(99); S.pts.visible = false; } return; }
+  const fire = exFireT(T, t), temp = exTemp(T, t); T.temp = temp; T.fa = fire;
+  T.U.uHeat.value = Math.min(1, Math.max(0, (temp - 70) / 400)); T.U.uChar.value = rlEase((t - T.ign - 0.4) / 3.2); T.U.uTime.value = t;
+  T.foamV = Math.min(1, T.foamV + T.foamIn * 0.00045); T.foamIn = 0; T.U.uFoam.value = 0.6 * T.foamV * (1 - 0.45 * rlEase((t - T.hit - 11.5) / 14));
+  T.U.uWet.value = Math.min(1, T.U.uWet.value + T.wetIn * 0.0005) * (t > T.hit + 5.5 ? Math.exp(-dt * 0.03) : 1); T.wetIn = 0;
   T.pile.material.uniforms.uTime.value = t;
   // the flames: they catch round the ring one after another and die back as the agent reaches them
-  GS.fire.quaternion.identity(); GS.fire.updateMatrixWorld(true);
-  const wp = new THREE.Vector3();
-  GS.fire.userData.cards.forEach((m, j) => { const ph = m.userData.ph || 0, a = rlEase((t - 0.8 - ph * 0.9) / 1.2) * (1 - rlEase((t - 4.75 - ph * 0.7) / 1.5)), fl = 0.8 + 0.2 * Math.sin(t * (17 + j) + j * 2.1);
-    m.material.uniforms.uTime.value = t; m.material.uniforms.uAmt.value = a * fl; m.visible = a > 0.01;
+  T.fire.quaternion.identity(); T.fire.updateMatrixWorld(true);
+  const wp = new THREE.Vector3(), fz = T.kind === 'foam'; let any = false;
+  T.fire.userData.cards.forEach((m, j) => { const ph = m.userData.ph || 0, a = rlEase((t - T.ign - ph * 0.9) / 1.2) * (1 - rlEase((t - T.hit - (fz ? 0.54 : 0.29) - ph * 0.7) / (fz ? 1.9 : 1.5))), fl = 0.8 + 0.2 * Math.sin(t * (17 + j) + j * 2.1);
+    m.material.uniforms.uTime.value = t; m.material.uniforms.uAmt.value = a * fl; m.visible = a > 0.01; any = any || m.visible;
     m.getWorldPosition(wp); m.rotation.y = Math.atan2(cam.x - wp.x, cam.z - wp.z); });
-  GS.glow.scale.setScalar(k * (0.7 + 0.45 * fire)); GS.light.intensity = fire * 6.5 * (0.85 + 0.15 * Math.sin(t * 13));
+  T.fire.visible = any;
+  const flick = 0.82 + 0.18 * Math.sin(t * 19 + T.i * 1.7) * Math.sin(t * 6.1 + T.i);
+  T.glow.material.opacity = fire * 0.45 * flick; T.glow.scale.setScalar(k * (0.7 + 0.45 * fire)); T.light.intensity = fire * 6.5 * (0.85 + 0.15 * Math.sin(t * 13 + T.i * 2));
   // smoke (thick, while it burns), steam (while it is hot and wet), fog along the mist cone (while it sprays)
   const b = new THREE.Box3(new THREE.Vector3(T.home.x - 2 * k, GS.floorY, T.home.z - 2 * k), new THREE.Vector3(T.home.x + 2 * k, GS.floorY + 3 * k, T.home.z + 2 * k));
   T.smoke.mat.uniforms.uGlow.value = fire;
@@ -3812,36 +3874,37 @@ function exStep(dt, on, t, fire) {
       T.smoke.pos[i * 3] = T.p.x + Math.sin(an) * rr * 0.7 * k; T.smoke.pos[i * 3 + 1] = GS.floorY + (T.h + 0.32 + Math.random() * 0.3) * k; T.smoke.pos[i * 3 + 2] = T.p.z + Math.cos(an) * rr * 0.7 * k;
       T.smoke.vel[i * 3] = (Math.random() - 0.5) * 0.06 * k; T.smoke.vel[i * 3 + 1] = (0.45 + Math.random() * 0.25) * k; T.smoke.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.06 * k;
       T.smoke.life[i] = 0; T.smoke.max[i] = 2.2 + Math.random() * 1.4; }); }
-  const water = t > GS.openAt[0] && t < (GS.rigs[0].stop || 9);
-  T.steam.acc += (COARSE ? 30 : 60) * Math.min(1, Math.max(0, (temp - 40) / 220)) * (t > 4.5 ? 1 : 0) * dt; { const n = Math.floor(T.steam.acc); T.steam.acc -= n;
+  T.steam.acc += (COARSE ? 30 : 60) * Math.min(1, Math.max(0, (temp - 40) / 220)) * (t > T.hit + 0.04 ? 1 : 0) * dt; { const n = Math.floor(T.steam.acc); T.steam.acc -= n;
     rlEmit(T.steam, n, i => { const an = Math.random() * Math.PI * 2, rr = T.ri + 0.01 + Math.random() * (T.ro - T.ri - 0.01);
       T.steam.pos[i * 3] = T.p.x + Math.sin(an) * rr * k; T.steam.pos[i * 3 + 1] = GS.floorY + (T.h + 0.01) * k; T.steam.pos[i * 3 + 2] = T.p.z + Math.cos(an) * rr * k;
       T.steam.vel[i * 3] = (Math.random() - 0.5) * 0.06 * k; T.steam.vel[i * 3 + 1] = (0.12 + Math.random() * 0.12) * k; T.steam.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.06 * k;
       T.steam.life[i] = 0; T.steam.max[i] = 1.1 + Math.random() * 0.9; }); }
-  if (water) { const tp = GS.tips[0]; T.fog.acc += (COARSE ? 40 : 85) * dt; const n = Math.floor(T.fog.acc); T.fog.acc -= n;
+  if (T.kind === 'water' && t > GS.openAt[0] && t < (GS.rigs[0].stop || 9)) { const tp = GS.tips[0]; T.fog.acc += (COARSE ? 40 : 85) * dt; const n = Math.floor(T.fog.acc); T.fog.acc -= n;
     const sd = new THREE.Vector3(-tp.d.z, 0, tp.d.x).normalize();
     rlEmit(T.fog, n, i => { const s = Math.pow(Math.random(), 0.8) * 0.62 * k, w = s * 0.32;
       T.fog.pos[i * 3] = tp.p.x + tp.d.x * s + sd.x * (Math.random() - 0.5) * w; T.fog.pos[i * 3 + 1] = tp.p.y + tp.d.y * s + (Math.random() - 0.5) * w; T.fog.pos[i * 3 + 2] = tp.p.z + tp.d.z * s + sd.z * (Math.random() - 0.5) * w;
       T.fog.vel[i * 3] = tp.d.x * 0.3 * k; T.fog.vel[i * 3 + 1] = tp.d.y * 0.3 * k; T.fog.vel[i * 3 + 2] = tp.d.z * 0.3 * k; T.fog.life[i] = 0; T.fog.max[i] = 0.8 + Math.random() * 0.6; }); }
-  const sc = V.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(V.camera.fov) / 2));
   for (const S of [T.smoke, T.steam, T.fog]) S.mat.uniforms.uScale.value = sc, S.mat.uniforms.uTime.value = t;
   T.pile.material.uniforms.uScale.value = sc;
   gsStepSteam(T.smoke, dt, b, GS.H, 0.35, 0.5); gsStepSteam(T.steam, dt, b, GS.H, 0.3, 0.9); gsStepSteam(T.fog, dt, b, GS.H, 0.02, 1.6);
   // the readout: over the flames while it burns, down by the tyre once it is out
   exReadout(T, temp);
-  { T.tagY = T.tagY == null ? 0.42 : T.tagY + ((fire > 0.05 ? 0.42 : 0.2) - T.tagY) * Math.min(1, dt * 2);   // over the tyre: a HUD tag over the flames while it burns, lower once it is out
-    const w = T.p.clone(); w.y = GS.floorY + T.y + (T.h + T.tagY) * k; T.g.updateMatrixWorld(true); T.tag.position.copy(T.g.worldToLocal(w)); }
+  { const toC = new THREE.Vector3(cam.x - T.p.x, 0, cam.z - T.p.z).normalize(), rt = new THREE.Vector3(toC.z, 0, -toC.x);   // (Phase 155c: beside each tyre, on its outer side - nothing behind it)
+    const sg = Math.sign(rt.x * (T.home.x - GS.fireP.x) + rt.z * (T.home.z - GS.fireP.z)) || (T.i ? 1 : -1);
+    const w = T.p.clone().addScaledVector(rt, sg * (T.ro + 0.21) * k); w.y = GS.floorY + T.y + (T.h + 0.12) * k; T.g.updateMatrixWorld(true); T.tag.position.copy(T.g.worldToLocal(w)); }
   // cool: it can be picked up
-  T.avail = t > 9.4;
-  T.ring.material.opacity = T.avail && !T.grabbed ? 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 4.2)) : Math.max(0, T.ring.material.opacity - dt * 3);
-  exTireMove(dt);
+  T.avail = t > T.hit + (T.kind === 'foam' ? 5.94 : 4.44);
+  T.ring.material.opacity = T.avail && !T.grabbed ? 0.18 + 0.22 * (0.5 + 0.5 * Math.sin(t * 4.2 + T.i * 1.3)) : Math.max(0, T.ring.material.opacity - dt * 3);
+  exTireMove(T, dt);
 }
-function exTireMove(dt) {
-  const T = GS.tire, k = GS.k || 1, px = T.p.x, pz = T.p.z;
+function exTireMove(T, dt) {
+  const k = GS.k || 1, px = T.p.x, pz = T.p.z;
   if (T.held) { T.y += (T.carryH * k - T.y) * Math.min(1, dt * 9); T.vy = 0;
-    // never into the extinguishers, never too far off
+    // never into the extinguishers, never onto the other tyre, never too far off
     const c = GS.box.getCenter(new THREE.Vector3()), sz = GS.box.getSize(new THREE.Vector3()), Ru = 0.5 * Math.max(sz.x, sz.z) + (T.ro + 0.05) * k;
     const dx = T.tgt.x - c.x, dz = T.tgt.z - c.z, dd = Math.hypot(dx, dz); if (dd < Ru) { T.tgt.x = c.x + dx / Math.max(1e-6, dd) * Ru; T.tgt.z = c.z + dz / Math.max(1e-6, dd) * Ru; }
+    for (const O of GS.tires) if (O !== T && O.g.visible) { const ox = T.tgt.x - O.p.x, oz = T.tgt.z - O.p.z, od = Math.hypot(ox, oz), mn = (T.ro + O.ro + 0.02) * k;
+      if (od < mn) { T.tgt.x = O.p.x + ox / Math.max(1e-6, od) * mn; T.tgt.z = O.p.z + oz / Math.max(1e-6, od) * mn; } }
     const hx = T.tgt.x - T.home.x, hz = T.tgt.z - T.home.z, hd = Math.hypot(hx, hz), mx = 1.3 * k; if (hd > mx) { T.tgt.x = T.home.x + hx / hd * mx; T.tgt.z = T.home.z + hz / hd * mx; }
     T.p.x += (T.tgt.x - T.p.x) * Math.min(1, dt * 11); T.p.z += (T.tgt.z - T.p.z) * Math.min(1, dt * 11); }
   else if (T.y > 0 || T.vy !== 0) { T.vy -= 6 * k * dt; T.y += T.vy * dt; if (T.y <= 0) { T.y = 0; T.vy = -T.vy > 0.3 * k ? -T.vy * 0.25 : 0; } }
@@ -3852,9 +3915,11 @@ function exTireMove(dt) {
   const ny = GS.floorY + T.y; if (Math.abs(T.g.position.x - T.p.x) + Math.abs(T.g.position.y - ny) + Math.abs(T.g.position.z - T.p.z) > 1e-6 || T.held) { T.g.position.set(T.p.x, ny, T.p.z); if (V.renderer.shadowMap) V.renderer.shadowMap.needsUpdate = true; }
 }
 function exTireDispose() {
-  const T = GS.tire; if (!T) return;
-  V.scene.remove(T.g); T.mesh.geometry.dispose(); T.mesh.material.dispose(); T.pg.dispose(); T.pile.material.dispose(); T.ring.geometry.dispose(); T.ring.material.dispose(); T.rt.dispose(); T.tag.material.dispose();
-  for (const S of [T.smoke, T.steam, T.fog]) { V.scene.remove(S.pts); S.pts.geometry.dispose(); S.mat.dispose(); }
+  for (const T of GS.tires || []) {
+    V.scene.remove(T.g); T.mesh.geometry.dispose(); T.mesh.material.dispose(); T.pg.dispose(); T.pile.material.dispose(); T.ring.geometry.dispose(); T.ring.material.dispose(); T.rt.dispose(); T.tag.material.dispose();
+    for (const S of [T.smoke, T.steam, T.fog]) { V.scene.remove(S.pts); S.pts.geometry.dispose(); S.mat.dispose(); }
+    if (T.i) { V.scene.remove(T.fire); T.fire.userData.cards.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); V.scene.remove(T.glow); T.glow.material.dispose(); V.scene.remove(T.light); } }   // (the Water Mist's tyre borrows GS.fire / glow / light)
+  GS.tires = null; GS.exHeld = null; GS.exHot = null;
   if (GS.foamJet) { V.scene.remove(GS.foamJet.pts); GS.foamJet.pts.geometry.dispose(); GS.foamJet.pts.material.dispose(); }
   if (!POV.on) V.controls.enabled = true; V.renderer.domElement.style.cursor = '';
 }
@@ -3976,7 +4041,7 @@ function gsDispose() {
     fire: null, glow: null, flash: null, vflash: null, light: null, mist: null, cloud: null, cam0: null, camTo: null, camFrom: null, camK: 0, ghost: null, ghost2: null, shellK: 0, waveT: 0, cast: false, openAt: null,
     wg: false, hand: null, handSpray: null, hoseExit: null, tail: null, tube: null, liftL: 0, lift: -1, handP0: null, handQ0: null,
     ext: false, lever: null, leverSq: null, pin: null, route: null, pinL: 0, levL: 0, extKey: -1, sw: 0, restPts: null, restCurve: null, pathL: 1, pinP0: null, levQ0: null,
-    rigs: [], rF: null, tire: null, tireDims: null, foamJet: null, vessels: null });
+    rigs: [], rF: null, tire: null, tires: null, exHeld: null, exHot: null, exLat: null, tireDims: null, foamJet: null, vessels: null, exMode: GS.exMode || 'both' });
 }
 // the activation's camera: the open side of the container, a little above, the whole length in frame
 function gsCamTarget() {
@@ -3987,20 +4052,21 @@ function gsCamTarget() {
     const c = bc.clone().lerp(GS.fireP, 0.6); c.y = GS.floorY + 0.4 * GS.H;
     const span = bc.distanceTo(new THREE.Vector3(GS.fireP.x, bc.y, GS.fireP.z)) + 0.6 * k + 0.35 * GS.L;
     const d = Math.max(span * 0.56 / Math.tan(fov / 2) / Math.max(0.6, Math.min(1.6, V.camera.aspect)), (GS.H * 0.68) / Math.tan(fov / 2));
-    const dir = GS.rF ? sd.clone().multiplyScalar(0.62).addScaledVector(fw, 0.78).normalize() : sd.clone().multiplyScalar(0.9).addScaledVector(fw, 0.42).normalize();   // (Phase 155: both nozzles and the tyre - from the front three-quarter)
+    const dir = GS.rF ? sd.clone().multiplyScalar(0.5).addScaledVector(fw, 0.87).normalize() : sd.clone().multiplyScalar(0.9).addScaledVector(fw, 0.42).normalize();   // (Phase 155: both nozzles and the tyre - from the front three-quarter)
     // fit on screen: the unit, the gun in its spray pose and the fire, centred in the canvas and filling ~half its width
     const cam = V.camera.clone(), pts = GS.wgPts.map(v => v.clone());   // the unit's real silhouette (sampled vertices), not its box corners
     pts.push(GS.fireP.clone(), GS.fireP.clone().add(new THREE.Vector3(0, GS.fireH, 0)), GS.tips[0].p.clone(), GS.fireP.clone().addScaledVector(fw, 0.3 * k));   // (+ where the spray runs past the fire)
-    if (GS.tire) { const T = GS.tire; pts.length -= 1; pts.push(GS.tips[1].p.clone());   // Phase 155: the tyre's rim, its flames, the readout over them
-      for (let j = 0; j < 12; j++) { const an = j / 12 * Math.PI * 2; for (const yy of [0, T.h]) pts.push(GS.fireP.clone().add(new THREE.Vector3(Math.sin(an) * T.ro * k, yy * k, Math.cos(an) * T.ro * k))); }
-      pts.push(GS.fireP.clone().add(new THREE.Vector3(0, (T.h + 0.62) * k, 0))); }
+    if (GS.tires) { pts.length -= 1; pts.push(GS.tips[1].p.clone());   // Phase 155: the tyre's rim, its flames, the readout over them (Phase 155c: both tyres)
+      for (const T of GS.tires) { const hp = exTireHome(T.i); hp.y = GS.floorY;
+        for (let j = 0; j < 12; j++) { const an = j / 12 * Math.PI * 2; for (const yy of [0, T.h]) pts.push(hp.clone().add(new THREE.Vector3(Math.sin(an) * T.ro * k, yy * k, Math.cos(an) * T.ro * k))); }
+        pts.push(hp.clone().add(new THREE.Vector3(0, (T.h + 0.2) * k, 0)).addScaledVector(GS.exLat || new THREE.Vector3(), (T.i ? -1 : 1) * (T.ro + 0.42) * k), hp.clone().add(new THREE.Vector3(0, (T.h + 0.55) * k, 0))); } }   // (+ its readout beside it, its flames)
     // the free part of the stage (the showcase: between the info and the step buttons, above the caption and the Next pill)
     const cv = V.renderer.domElement, cr = cv.getBoundingClientRect(), st = cv.closest('.showcase__stage');
     let zx0 = -0.8, zx1 = 0.8, zy0 = -0.62, zy1 = 0.72;
     if (st && cr.width > 0 && cr.height > 0) { const sr = st.getBoundingClientRect(), X = x => (x - cr.left) / cr.width * 2 - 1, Y = y => 1 - (y - cr.top) / cr.height * 2;
       const ph = sr.width < 600, mx = ph ? 0.08 : 0.05;   // (a phone: the caption sits at the top of the stage)
-      zx0 = X(sr.left + mx * sr.width); zx1 = X(sr.right - mx * sr.width); zy1 = Y(Math.max(sr.top, cr.top) + (ph ? 0.17 : 0.05) * sr.height); zy0 = Y(sr.bottom - (ph ? 0.31 : 0.26) * sr.height); }
-    let p = c.clone().addScaledVector(dir, d).add(new THREE.Vector3(0, d * 0.26, 0)), t = c.clone();
+      zx0 = X(sr.left + mx * sr.width); zx1 = X(sr.right - mx * sr.width); zy1 = Y(Math.max(sr.top, cr.top) + (ph ? 0.17 : 0.05) * sr.height); zy0 = Y(sr.bottom - (ph ? (GS.rF ? 0.41 : 0.31) : 0.26) * sr.height); }   // (Phase 155c: a phone - the Water / Foam / Both choice sits over the stage's foot too)
+    let p = c.clone().addScaledVector(dir, d).add(new THREE.Vector3(0, d * (GS.rF ? 0.42 : 0.26), 0)), t = c.clone();   // (Phase 155c: the pair from the front, a little higher - the two tyres side by side before them)
     for (let it = 0; it < 6; it++) {
       cam.position.copy(p); cam.lookAt(t); cam.updateMatrixWorld(true); let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
       for (const q of pts) { const v = q.clone().project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
@@ -4081,9 +4147,11 @@ function updateGenset(dt) {
   else if (!on && k0 > 0.5) { GS.waveT = (GS.waveT + dt) % 3.2; R = GS.waveT * GS.speed * 0.55; amt = (GS.ext ? 1.15 : 0.7) * k0; fill = 0; }   // (the 6L's black hose needs a brighter front to read)   // System view: a slow pulse keeps showing the route
   for (const o of GS.pipes) { const ms = Array.isArray(o.material) ? o.material : [o.material];
     const so = on && o.userData.gsSysOnly, off = o.userData.gsOff || 0;   // Phase 153: each pipe from its own start; the Foam Mist only glows in the System view
-    for (const m of ms) { const u = m.userData.gsU; if (!u) continue; u.uGsSrc.value.copy(o.userData.gsSrc || GS.src); u.uGsR.value = R - off; u.uGsW.value = (GS.ext ? 0.06 : 0.05) * GS.L; u.uGsAmt.value = so ? 0 : amt; u.uGsFill.value = so ? 0 : fill; } }
+    let Rp = R, ap = amt; if (on && GS.rF && o.userData.gsFoam) { const tf = t - GS.rF.dl; Rp = tf > tO ? (tf - tO) * GS.speed * 2.6 : -1; ap = tf > tO ? 1 - rlEase((tf - tO - 1.6) / 1.2) * 0.7 : 0; }   // (Phase 155b: the Foam Mist's charge runs on its own turn)
+    if (on && GS.rF && (o.userData.gsFoam ? GS.rF.off : GS.off)) ap = 0;   // (the one not chosen stays dark)
+    for (const m of ms) { const u = m.userData.gsU; if (!u) continue; u.uGsSrc.value.copy(o.userData.gsSrc || GS.src); u.uGsR.value = Rp - off; u.uGsW.value = (GS.ext ? 0.06 : 0.05) * GS.L; u.uGsAmt.value = so ? 0 : ap; u.uGsFill.value = so ? 0 : fill; } }
   // the fire: from 1.2 s, full by 2.8 s; knocked down by the mist from ~5.3 s, out by ~7 s
-  const fire = on ? (GS.rF ? rlEase((t - 0.8) / 1.6) * (1 - rlEase((t - 4.8) / 1.8)) : GS.wg ? rlEase((t - 0.8) / 1.4) * (1 - rlEase((t - 5.0) / 1.8)) : rlEase((t - 1.2) / 1.6) * (1 - rlEase((t - 5.3) / 1.7))) : 0, flick = 0.82 + 0.18 * Math.sin(t * 19) * Math.sin(t * 6.1);
+  const fire = on ? (GS.rF ? exFireMax(t) : GS.wg ? rlEase((t - 0.8) / 1.4) * (1 - rlEase((t - 5.0) / 1.8)) : rlEase((t - 1.2) / 1.6) * (1 - rlEase((t - 5.3) / 1.7))) : 0, flick = 0.82 + 0.18 * Math.sin(t * 19) * Math.sin(t * 6.1);
   GS.fire.visible = fire > 0.01;
   GS.fire.quaternion.setFromAxisAngle(_rlY, Math.atan2(V.camera.position.x - GS.fireP.x, V.camera.position.z - GS.fireP.z));
   for (const m of GS.fire.userData.cards) { m.material.uniforms.uTime.value = t; m.material.uniforms.uAmt.value = fire * (0.75 + 0.25 * flick); }
@@ -4097,9 +4165,9 @@ function updateGenset(dt) {
   const M = GS.mist, Cl = GS.cloud, sc = V.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(V.camera.fov) / 2));
   M.pts.material.uniforms.uScale.value = sc; Cl.mat.uniforms.uScale.value = sc; Cl.mat.uniforms.uTime.value = t;
   if (GS.tire) {   // Phase 155: the v2 sprays' screen-space streaks, lit by the flames
-    const ca = V.camera.aspect, vh = V.renderer.domElement.height, fp = GS.fireP.clone(); fp.y += (GS.tire.h + 0.15) * (GS.k || 1);
+    const ca = V.camera.aspect, vh = V.renderer.domElement.height, fp = (GS.exHot ? GS.exHot.home : GS.fireP).clone(); fp.y += (GS.tire.h + 0.15) * (GS.k || 1);   // (Phase 155c: lit by the tyre that burns)
     for (const P of [M, GS.foamJet]) { const u = P.pts.material.uniforms; u.uScale.value = sc; u.uAspect.value = ca; u.uViewH.value = vh; u.uFire.value = fire; u.uFireP.value.copy(fp); u.uFireR.value = 0.32 * (GS.k || 1); } }
-  if (!on) { M.life.fill(99); M.pts.visible = false; Cl.life.fill(99); Cl.pts.visible = false; if (GS.foam && GS.foam.sheets[0].visible) gsFoamStep(dt, [], false); if (GS.tire) exStep(dt, false, t, 0); return; }
+  if (!on) { M.life.fill(99); M.pts.visible = false; Cl.life.fill(99); Cl.pts.visible = false; if (GS.foam && GS.foam.sheets[0].visible) gsFoamStep(dt, [], false); if (GS.tire) exStep(dt, false, t); return; }
   // the VSS spray cone out of every nozzle, each from the moment the agent front reaches it
   if (!GS.openAt) GS.openAt = GS.tips.map(tp => tO + tp.t0);
   if (GS.rF) { gsStepMist(M, dt, [GS.openAt[0]], t, GS.mistBox, GS.rigs[0].stop); gsStepMist(GS.foamJet, dt, [GS.openAt[1]], t, GS.mistBox, GS.rF.stop); }   // Phase 155: the mist keeps cooling after the foam stops
@@ -4127,7 +4195,7 @@ function updateGenset(dt) {
   }
   gsStepSteam(Cl, dt, GS.mistBox, H, -0.02, 0.8);
   gsFoamStep(dt, rooms, true);
-  if (GS.tire) exStep(dt, on, t, fire);
+  if (GS.tire) exStep(dt, on, t);
   Cl.mat.uniforms.uOpacity.value = GS.wg ? (GS.ext ? 0.045 : 0.07) * rlEase((t - 4.4) / 1.5) * (1 - rlEase((t - 7.2) / 2.2)) : (GS.openAir ? 0.2 : GS.conv ? 0.24 : 0.36) * rlEase((t - (GS.openAir ? 3.7 : GS.conv ? 3.8 : 4.2)) / (GS.openAir ? 2.5 : GS.conv ? 3 : 10));   // builds over ~10 s to a full room (outdoors: a denser cloud within ~2.5 s of the first jets)
 }
 function renderFrame(withAO = true) {
@@ -5057,10 +5125,13 @@ varying vec3 vRoomP; uniform vec3 uGlow; uniform float uR, uH, uRin, uHalfArc; u
   },
   getGenset() { return GS.on; },
   getGensetT() { return GS.on ? GS.t : -1; },
-  tireScreen() { const T = GS.tire; if (!T || !V) return null; const k = GS.k || 1, c = V.camera.position, d = new THREE.Vector3(c.x - T.p.x, 0, c.z - T.p.z).normalize();   // Phase 155: where to grab the tyre (tests)
+  setGensetMode(m) { GS.exMode = /^(water|foam)$/.test(m) ? m : 'both'; if (GS.rF) exApplyMode(); if (GS.on) this.setGenset(true); return GS.exMode; },   // Phase 155b
+  getGensetMode() { return GS.rF ? GS.exMode || 'both' : null; },
+  tireScreen(i) { const L = GS.tires || [], T = i != null ? L[i] : L.find(o => o.avail && o.g.visible) || L.find(o => o.g.visible) || L[0]; if (!T || !V) return null; const k = GS.k || 1, c = V.camera.position, d = new THREE.Vector3(c.x - T.p.x, 0, c.z - T.p.z).normalize();   // Phase 155: where to grab the tyre (tests)
     const q = T.p.clone().addScaledVector(d, 0.5 * (T.ro + T.ri) * k); q.y = GS.floorY + T.y + T.h * k; q.project(V.camera); const r = V.renderer.domElement.getBoundingClientRect();
     return { x: r.left + (q.x + 1) / 2 * r.width, y: r.top + (1 - q.y) / 2 * r.height }; },
-  gensetInfo() { return GS.box ? { pair: !!GS.rF, tire: GS.tire ? { temp: Math.round(GS.tire.temp), avail: GS.tire.avail, held: GS.tire.held, y: +GS.tire.y.toFixed(3), foam: +GS.tire.foamV.toFixed(2), p: GS.tire.p.toArray().map(v => +v.toFixed(3)), home: GS.tire.home.toArray().map(v => +v.toFixed(3)) } : null,
+  gensetInfo() { const ti = T => ({ temp: Math.round(T.temp), avail: T.avail, held: T.held, vis: T.g.visible, fire: +T.fa.toFixed(2), y: +T.y.toFixed(3), foam: +T.foamV.toFixed(2), p: T.p.toArray().map(v => +v.toFixed(3)), home: T.home.toArray().map(v => +v.toFixed(3)) });
+    return GS.box ? { pair: !!GS.rF, tire: GS.tire ? ti(GS.tire) : null, tires: GS.tires ? GS.tires.map(ti) : null,
     lifts: GS.rigs ? GS.rigs.map(R => +(R.lift || 0).toFixed(2)) : [], tip2: GS.tips[1] ? GS.tips[1].p.toArray().map(v => +v.toFixed(3)) : null, wg: GS.wg, ext: GS.ext, pinL: GS.pinL, levL: GS.levL, sw: GS.sw, pathL: GS.pathL, lift: GS.lift, floorY: GS.floorY, tip: GS.wg ? GS.tips[0].p.toArray().map(v => +v.toFixed(3)) : null, dir: GS.wg ? GS.tips[0].d.toArray().map(v => +v.toFixed(2)) : null, hoseR: GS.hoseR, H: GS.H, L: GS.L, k: GS.k, conv: GS.conv, shellK: GS.shellK, tips: GS.tips.length, ctx: GS.ctx.length, pipes: GS.pipes.length, fire: GS.fireP.toArray().map(v => +v.toFixed(3)), burst: GS.burst.toArray().map(v => +v.toFixed(3)), src: GS.src.toArray().map(v => +v.toFixed(3)) } : null; },
   getRitelineT() { return RL.on ? RL.t : -1; },
   ritelineInfo() { return RL.box ? { on: RL.fireOn, H: RL.H, fire: RL.fireP.toArray().map(v => +v.toFixed(3)), burst: RL.burst.toArray().map(v => +v.toFixed(3)), front: RL.front.toArray(), dist: +RL.fireP.distanceTo(RL.burst).toFixed(3) } : null; },

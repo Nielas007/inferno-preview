@@ -3581,9 +3581,10 @@ function gsRigHand(R, dt, on, t) {
     const pts = [A.clone().addScaledVector(R.exitDir, -0.008), ...C.map(c => c.clone()), B.clone().addScaledVector(dB, 0.014)];   // (inside the ferrule .. inside the sleeve)
     geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 96, R.hoseR, 12, false);
   } else {
-    const c1 = A.clone().addScaledVector(R.exitDir, a), c2 = B.clone().addScaledVector(dB, -a); c1.y -= sag; c2.y -= sag * 0.6;
+    const c1 = A.clone().addScaledVector(R.exitDir, GS.sk ? 0.14 * L : a), c2 = B.clone().addScaledVector(dB, -a); c1.y -= sag * (GS.sk ? 0.3 : 1); c2.y -= sag * (GS.sk ? 0.8 : 0.6);   // (Phase 156b: the Skiddy's hose turns off the coil at once and hangs between the reel and the nozzle - no dive to the floor first)
     geo = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(A.clone(), c1, c2, B.clone()), 48, R.hoseR, 10, false); }
-  if (!R.tube) { R.tube = new THREE.Mesh(geo, R.tail ? R.tail.material : GS.sk ? new THREE.MeshStandardMaterial({ color: 0x2f6aa3, roughness: 0.5 }) : new THREE.MeshStandardMaterial({ color: 0xb01818, roughness: 0.55 }));
+  if (GS.sk && GS.skd && GS.skd.hoseUV) { const uv = geo.attributes.uv, [hu, hv] = GS.skd.hoseUV; for (let i = 0; i < uv.count; i++) uv.setXY(i, hu, hv); }   // Phase 156b: the coil's own red hose (one texel of its atlas)
+  if (!R.tube) { R.tube = new THREE.Mesh(geo, R.tail ? R.tail.material : GS.sk ? (GS.skd && GS.skd.tubeMat) || new THREE.MeshStandardMaterial({ color: 0x8e1d17, roughness: 0.6 }) : new THREE.MeshStandardMaterial({ color: 0xb01818, roughness: 0.55 }));
     R.tube.castShadow = true; R.tube.raycast = () => {}; h.parent.add(R.tube); }
   else { R.tube.geometry.dispose(); R.tube.geometry = geo; }
   R.tube.visible = true;
@@ -3989,6 +3990,12 @@ function skBuild() {
   for (const b of ud.boxes || []) d.boxes.push({ c: new THREE.Vector3(b[0], b[1], b[2]), h: new THREE.Vector3(b[3], b[4], b[5]) });
   d.boxes.push({ c: new THREE.Vector3(d.home.x, 0.072, d.home.z), h: new THREE.Vector3(d.pw / 2, 0.072, d.pd / 2), pallet: true });
   d.pallet = sys.getObjectByName('SK_Pallet'); d.crates = sys.getObjectByName('SK_Boxes');
+  // Phase 156b (owner: "pyp link nie mooi op nie en moet rooi wees ook"): the hose that pays out IS the coil's hose - the same
+  // material, sampled at one texel of the hose just behind the nozzle's inlet (a constant UV: no normal map), so it runs on out of the coil
+  { const coil = sys.getObjectByName('GS_Coil'), g = coil && coil.isMesh ? coil.geometry : null;
+    if (g && g.attributes.uv) { const P = g.attributes.position, q = GS.hoseExit.position.clone().addScaledVector(new THREE.Vector3(...(GS.hand.userData.axis || [1, 0, 0])).normalize(), -0.05), v = new THREE.Vector3(); let bi = -1, bd = Infinity;
+      for (let i = 0; i < P.count; i++) { const dd = v.fromBufferAttribute(P, i).distanceToSquared(q); if (dd < bd) { bd = dd; bi = i; } }
+      if (bi >= 0) { d.hoseUV = [g.attributes.uv.getX(bi), g.attributes.uv.getY(bi)]; d.tubeMat = coil.material.clone(); d.tubeMat.normalMap = null; d.tubeMat.needsUpdate = true; } } }
   // the cardboard, its tape and the pallet's pine: they scorch out from the seat of the fire, char black, glow in the cracks while
   // they burn and darken where the foam mist wets them
   const U = d.U = { uChar: { value: 0 }, uHeat: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uSpread: { value: 0 }, uIgn: { value: new THREE.Vector3(d.home.x + 0.25, 0.12, d.home.z - 0.38) } };
@@ -4129,6 +4136,7 @@ function skDispose() {
   if (r && r.skOverlay) { r.skOverlay.visible = false; r.production.root.traverse(o => { if (o.isMesh && !o.userData.pvOverlay && SK_PROD.test(o.name)) o.visible = true; }); }
   for (const S of [d.smoke, d.steam]) { V.scene.remove(S.pts); S.pts.geometry.dispose(); S.mat.dispose(); }
   if (d.pile) { d.sys.remove(d.pile); d.pg.dispose(); d.pile.material.dispose(); }
+  if (d.tubeMat) d.tubeMat.dispose();   // (a copy: its textures are the production asset's)
   for (const o of [d.pallet, d.crates]) if (o) o.visible = true;   // (the overlay itself is hidden)
   if (V.renderer.shadowMap) V.renderer.shadowMap.needsUpdate = true;
 }
